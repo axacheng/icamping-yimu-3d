@@ -1,0 +1,3360 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>愛露營・一沐 — 3D 實景微縮營區地圖</title>
+  <style>
+    :root {
+      --panel-bg: rgba(16, 31, 22, 0.78);
+      --panel-bg-strong: rgba(14, 27, 19, 0.88);
+      --panel-border: rgba(255, 248, 232, 0.14);
+      --gold: #dfb074;
+      --gold-soft: rgba(223, 176, 116, 0.18);
+      --text-main: #f5f1e6;
+      --text-muted: rgba(236, 231, 218, 0.72);
+      --shadow-deep: 0 12px 36px rgba(5, 14, 9, 0.42);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #142c1a;
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Subtle Editorial Vignette Overlay */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background: radial-gradient(ellipse at center, transparent 58%, rgba(8, 19, 12, 0.36) 100%);
+    }
+
+    /* 3D Projected Minimalist Icon Pins */
+    #pins-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 8;
+      transition: opacity 0.3s ease;
+    }
+
+    #pins-layer.hidden {
+      opacity: 0;
+    }
+
+    .pin-wrap {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      will-change: left, top, transform;
+    }
+
+    #pins-layer.hidden .pin-wrap {
+      pointer-events: none;
+    }
+
+    .pin-wrap:hover {
+      transform: translate(-50%, -108%) scale(1.1);
+      z-index: 30;
+    }
+
+    .pin-circle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: rgba(18, 36, 25, 0.88);
+      border: 1.5px solid rgba(255, 250, 238, 0.72);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #f7f3e8;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .pin-circle svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .pin-wrap.active .pin-circle,
+    .pin-wrap:hover .pin-circle {
+      background: var(--gold);
+      border-color: #fffaf0;
+      color: #19261c;
+      box-shadow: 0 0 0 4px rgba(223, 176, 116, 0.28), 0 6px 18px rgba(0, 0, 0, 0.42);
+    }
+
+    .pin-stem {
+      width: 1.5px;
+      height: 7px;
+      background: rgba(255, 250, 238, 0.55);
+      margin-top: -1px;
+    }
+
+    .pin-tip {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(14, 28, 19, 0.92);
+      border: 1px solid rgba(223, 176, 116, 0.42);
+      color: #f7f2e6;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateY(4px);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .pin-wrap:hover .pin-tip,
+    .pin-wrap.active .pin-tip,
+    .pin-wrap.show-label .pin-tip {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Top Header & Editorial Intro */
+    .top-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 16px 18px;
+      pointer-events: none;
+      gap: 12px;
+    }
+
+    .brand-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+      max-width: min(320px, calc(100vw - 180px));
+    }
+
+    .brand-card {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      padding: 9px 14px 9px 11px;
+      border-radius: 16px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow-deep);
+      text-decoration: none;
+      color: var(--text-main);
+      transition: border-color 0.2s ease, transform 0.2s ease;
+      width: fit-content;
+    }
+
+    .brand-card:hover {
+      border-color: rgba(223, 176, 116, 0.55);
+      transform: translateY(-1px);
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(145deg, rgba(223, 176, 116, 0.24), rgba(105, 165, 92, 0.16));
+      border: 1px solid rgba(223, 176, 116, 0.36);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--gold);
+    }
+
+    .brand-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .brand-link-tag {
+      font-size: 10px;
+      padding: 1.5px 7px;
+      border-radius: 999px;
+      background: var(--gold-soft);
+      color: var(--gold);
+      border: 1px solid rgba(223, 176, 116, 0.32);
+      font-weight: 600;
+    }
+
+    .editorial-box {
+      pointer-events: auto;
+      padding: 13px 16px;
+      border-radius: 16px;
+      background: rgba(16, 31, 22, 0.66);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow-deep);
+    }
+
+    .editorial-eyebrow {
+      font-size: 10.5px;
+      letter-spacing: 0.14em;
+      color: var(--gold);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .editorial-heading {
+      font-family: "Songti TC", "Noto Serif TC", Georgia, serif;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      margin: 0 0 5px 0;
+      color: #fbf7ee;
+    }
+
+    .editorial-desc {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    /* Right Controls Stack */
+    .controls-col {
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .time-switch {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 999px;
+      background: var(--panel-bg-strong);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow-deep);
+      gap: 3px;
+    }
+
+    .time-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.22s ease, color 0.22s ease;
+    }
+
+    .time-btn:hover {
+      color: var(--text-main);
+    }
+
+    .time-btn.active {
+      background: var(--gold);
+      color: #17241a;
+      font-weight: 700;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .glass-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow-deep);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+    }
+
+    .glass-btn:hover {
+      border-color: rgba(223, 176, 116, 0.55);
+      transform: translateY(-1px);
+    }
+
+    .glass-btn.active {
+      background: rgba(223, 176, 116, 0.22);
+      border-color: rgba(223, 176, 116, 0.72);
+      color: #fce2ba;
+    }
+
+    .glass-btn svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    /* Info Drawer Card (Bottom-Left) */
+    .info-card {
+      position: fixed;
+      left: 18px;
+      bottom: 72px;
+      z-index: 24;
+      width: min(330px, calc(100vw - 36px));
+      padding: 15px 17px;
+      border-radius: 18px;
+      background: var(--panel-bg-strong);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(223, 176, 116, 0.28);
+      box-shadow: var(--shadow-deep);
+      transform: translateY(18px);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+
+    .info-card.visible {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .info-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .info-kicker {
+      font-size: 10.5px;
+      color: var(--gold);
+      letter-spacing: 0.1em;
+      font-weight: 700;
+    }
+
+    .info-close {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .info-title {
+      font-family: "Songti TC", "Noto Serif TC", Georgia, serif;
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0 0 6px 0;
+      letter-spacing: 0.04em;
+    }
+
+    .info-desc {
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--text-muted);
+      margin: 0 0 11px 0;
+    }
+
+    .info-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 11px;
+    }
+
+    .info-tag {
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 250, 236, 0.08);
+      border: 1px solid rgba(255, 250, 236, 0.12);
+      color: #f0eadc;
+    }
+
+    .info-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 9px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .info-price {
+      font-size: 12px;
+      color: var(--gold);
+      font-weight: 700;
+    }
+
+    .info-next-btn {
+      border: none;
+      background: var(--gold);
+      color: #162319;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Compass & Elevation Widget (Bottom-Right) */
+    .compass-widget {
+      position: fixed;
+      right: 18px;
+      bottom: 72px;
+      z-index: 18;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 13px;
+      border-radius: 14px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow-deep);
+    }
+
+    .compass-ring {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(223, 176, 116, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .compass-needle {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .compass-text {
+      display: flex;
+      flex-direction: column;
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--text-muted);
+    }
+
+    .compass-text strong {
+      color: var(--text-main);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+    }
+
+    .credit-note {
+      position: fixed;
+      right: 18px;
+      bottom: 53px;
+      z-index: 14;
+      font-size: 10px;
+      color: rgba(242, 237, 224, 0.56);
+      letter-spacing: 0.04em;
+      pointer-events: none;
+    }
+
+    /* Bottom Dock Navigation (Camp WOW Style) */
+    .bottom-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 22;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 9px 14px 12px;
+      background: linear-gradient(180deg, rgba(12, 24, 16, 0) 0%, rgba(12, 24, 16, 0.78) 42%, rgba(10, 20, 14, 0.92) 100%);
+      pointer-events: none;
+    }
+
+    .dock-scroll {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 4px;
+    }
+
+    .dock-scroll::-webkit-scrollbar { display: none; }
+
+    .dock-item {
+      border: 1px solid rgba(255, 250, 238, 0.13);
+      background: rgba(18, 35, 25, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: rgba(244, 239, 228, 0.86);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .dock-item:hover {
+      border-color: rgba(223, 176, 116, 0.52);
+      color: #fff;
+      background: rgba(26, 48, 34, 0.9);
+    }
+
+    .dock-item.active {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: #162319;
+      font-weight: 700;
+    }
+
+    .dock-item svg {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 720px) {
+      .top-bar { padding: 10px 10px; }
+      .editorial-box { display: none; }
+      .brand-card { padding: 7px 10px 7px 8px; gap: 8px; }
+      .brand-mark { width: 30px; height: 30px; }
+      .brand-title { font-size: 13.5px; }
+      .brand-sub { font-size: 10px; }
+      .time-btn { padding: 5px 8px; font-size: 11px; }
+      .glass-btn { padding: 6px 9px; font-size: 11px; }
+      .glass-btn .btn-txt { display: none; }
+      .compass-widget { right: 10px; bottom: 64px; padding: 6px 9px; gap: 7px; }
+      .compass-ring { width: 30px; height: 30px; }
+      .credit-note { display: none; }
+      .info-card { left: 10px; bottom: 64px; width: min(275px, calc(100vw - 125px)); padding: 11px 13px; }
+      .dock-item { padding: 6px 10px; font-size: 11.5px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div class="vignette"></div>
+  <div id="pins-layer"></div>
+
+  <header class="top-bar">
+    <div class="brand-col">
+      <a class="brand-card" href="https://icamping-tree-canary.web.app/store/ym699" target="_blank" rel="noopener noreferrer">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 20 12 4l9 16H3z"/>
+            <path d="M9.5 20 12 14l2.5 6"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            愛露營・一沐
+            <span class="brand-link-tag">↗ 營區預約</span>
+          </div>
+          <div class="brand-sub">新竹 橫山 · 海拔 620 公尺</div>
+        </div>
+      </a>
+
+      <div class="editorial-box">
+        <div class="editorial-eyebrow">探索營地設施</div>
+        <h1 class="editorial-heading">出發前，先走一趟一沐</h1>
+        <p class="editorial-desc">點選圖示或建築探索、拖曳旋轉、滾輪或雙指縮放</p>
+      </div>
+    </div>
+
+    <div class="controls-col">
+      <div class="time-switch" role="group" aria-label="光影時段切換">
+        <button class="time-btn active" data-mode="day">☀️ 白天</button>
+        <button class="time-btn" data-mode="sunset">🌇 黃昏</button>
+        <button class="time-btn" data-mode="night">🌙 夜晚</button>
+      </div>
+      <div class="action-row">
+        <button id="btn-tour" class="glass-btn" title="自動導覽參觀全區">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span class="btn-txt" id="tour-label">導覽參觀</span>
+        </button>
+        <button id="btn-pins" class="glass-btn active" title="切換圖示標籤">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span class="btn-txt">圖示</span>
+        </button>
+        <button id="btn-orbit" class="glass-btn active" title="自動緩慢環繞">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3.2-6.9"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span class="btn-txt">環繞</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <aside id="info-card" class="info-card" role="region" aria-live="polite">
+    <div class="info-top">
+      <span id="info-kicker" class="info-kicker">營區亮點</span>
+      <button id="info-close" class="info-close" title="關閉">✕</button>
+    </div>
+    <h2 id="info-title" class="info-title"></h2>
+    <p id="info-desc" class="info-desc"></p>
+    <div id="info-tags" class="info-tags"></div>
+    <div class="info-footer">
+      <span id="info-price" class="info-price"></span>
+      <button id="info-next" class="info-next-btn">下一站 →</button>
+    </div>
+  </aside>
+
+  <div class="compass-widget" title="動態方位羅盤（東）與營區海拔">
+    <div class="compass-ring">
+      <div id="compass-needle" class="compass-needle">
+        <svg viewBox="0 0 36 36" width="32" height="32">
+          <line x1="8" y1="28" x2="28" y2="8" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+          <line x1="8" y1="8" x2="28" y2="28" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+          <text x="18" y="10" text-anchor="middle" font-size="8" font-weight="800" fill="#dfb074">東</text>
+          <polygon points="18,11.5 21.5,19.8 18,17.8 14.5,19.8" fill="#dfb074"/>
+          <line x1="18" y1="18" x2="18" y2="28" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+        </svg>
+      </div>
+    </div>
+    <div class="compass-text">
+      <strong>海拔 620m</strong>
+      <span>新竹 橫山 · 🔌插座 💧水槽</span>
+    </div>
+  </div>
+
+  <div class="credit-note">依愛露營・一沐官方營區地圖與實景製作的 3D PBR 微縮模型</div>
+
+  <nav class="bottom-dock" aria-label="營區設施導覽">
+    <div id="dock-scroll" class="dock-scroll">
+      <button class="dock-item active" data-zone="overview">全景鳥瞰</button>
+      <button class="dock-item" data-zone="entrance">入口車道</button>
+      <button class="dock-item" data-zone="orchard">橘子園</button>
+      <button class="dock-item" data-zone="hq">營本部</button>
+      <button class="dock-item" data-zone="areaA">A區・2帳包區</button>
+      <button class="dock-item" data-zone="areaB">B區・草地碎石</button>
+      <button class="dock-item" data-zone="special">特別區・雙人木屋</button>
+      <button class="dock-item" data-zone="toilet">衛浴設施</button>
+      <button class="dock-item" data-zone="signboard">「一沐」招牌</button>
+    </div>
+  </nav>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. RENDERER, SCENE, CAMERA & PROCEDURAL HDRI ENVIRONMENT
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const isMobile = window.innerWidth < 720;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1f4224);
+    scene.fog = new THREE.FogExp2(0x284e2d, 0.0082);
+
+    const camera = new THREE.PerspectiveCamera(
+      isMobile ? 44 : 36,
+      window.innerWidth / window.innerHeight,
+      0.25,
+      220
+    );
+
+    const DEFAULT_TARGET = new THREE.Vector3(0.3, 0.85, 0.4);
+    function getOverviewCamPos() {
+      const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+      // Adapt distance cleanly to portrait, square, or widescreen viewports so the entire clearing + 「一沐」 signboard + 特別區 stay framed!
+      const zoomFactor = aspect < 1.15 ? (1.18 / Math.max(aspect, 0.58)) : 1.0;
+      const distScale = Math.min(Math.max(zoomFactor, 1.0), 1.68);
+      return new THREE.Vector3(1.6 * distScale, 20.5 * distScale, 23.2 * distScale);
+    }
+    const DEFAULT_CAM = getOverviewCamPos();
+    camera.position.copy(DEFAULT_CAM);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    // Procedural Studio/Outdoor Sky Equirectangular Environment for lush PBR reflections
+    function createProceduralEnvMap() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0.0, '#74b6e6');
+      grad.addColorStop(0.38, '#d4ebfa');
+      grad.addColorStop(0.50, '#f5efe0');
+      grad.addColorStop(0.56, '#487039');
+      grad.addColorStop(1.0, '#18301c');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
+
+      // Soft warm sun lobe
+      const sunGrad = ctx.createRadialGradient(340, 74, 4, 340, 74, 72);
+      sunGrad.addColorStop(0, 'rgba(255, 252, 235, 1)');
+      sunGrad.addColorStop(0.35, 'rgba(255, 236, 195, 0.65)');
+      sunGrad.addColorStop(1, 'rgba(255, 236, 195, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(250, 0, 180, 160);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envRT = pmrem.fromEquirectangular(tex);
+      tex.dispose();
+      pmrem.dispose();
+      return envRT.texture;
+    }
+
+    scene.environment = createProceduralEnvMap();
+    scene.environmentIntensity = 0.72;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(DEFAULT_TARGET);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.435;
+    controls.minPolarAngle = 0.22;
+    controls.minDistance = 5.5;
+    controls.maxDistance = 48;
+    controls.panSpeed = 0.72;
+    controls.rotateSpeed = 0.72;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.36;
+    controls.update();
+
+    // Clamp pan within the forest valley so users never see world edges
+    const maxPan = new THREE.Vector3(12, 5, 11);
+    const minPan = new THREE.Vector3(-12, 0.3, -11);
+
+    // =========================================================================
+    // 2. SEEDED RANDOM, NOISE & PROCEDURAL PBR TEXTURES
+    // =========================================================================
+    function mulberry32(a) {
+      return function() {
+        let t = (a += 0x6D2B79F5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // Fast smooth 2D value noise for organic painting & terrain sculpting
+    function hash2(ix, iz) {
+      const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+      return n - Math.floor(n);
+    }
+    function noise2D(x, z) {
+      const ix = Math.floor(x), iz = Math.floor(z);
+      const fx = x - ix, fz = z - iz;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uz = fz * fz * (3 - 2 * fz);
+      const a = hash2(ix, iz), b = hash2(ix + 1, iz);
+      const c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+      return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+    }
+    function fbm(x, z, octaves = 3) {
+      let val = 0, amp = 0.5, freq = 1;
+      for (let i = 0; i < octaves; i++) {
+        val += noise2D(x * freq, z * freq) * amp;
+        freq *= 2.05;
+        amp *= 0.5;
+      }
+      return val;
+    }
+
+    // Soft radial contact shadow texture (grounds every tree, cabin, tent, bench!)
+    function makeContactShadowTex() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+      g.addColorStop(0, 'rgba(12, 26, 12, 0.56)');
+      g.addColorStop(0.55, 'rgba(14, 30, 14, 0.24)');
+      g.addColorStop(1, 'rgba(14, 30, 14, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const contactShadowTex = makeContactShadowTex();
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.34
+    });
+    const unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+    unitPlaneGeo.rotateX(-Math.PI / 2);
+
+    function addContactShadow(parent, x, y, z, sx, sz = sx, opacity = 0.34) {
+      const scaledOp = Math.min(opacity * 0.58, 0.38);
+      const mat = new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: scaledOp
+      });
+      const m = new THREE.Mesh(unitPlaneGeo, mat);
+      m.position.set(x, y + 0.02, z);
+      m.scale.set(sx * 0.85, 1, sz * 0.85);
+      parent.add(m);
+      return m;
+    }
+
+    function makeGlowSpriteTex(coreHex, midRGBA) {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.22, coreHex);
+      g.addColorStop(0.58, midRGBA);
+      g.addColorStop(1, 'rgba(255,190,90,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const warmGlowTex = makeGlowSpriteTex('#ffe09a', 'rgba(255, 182, 74, 0.34)');
+    const fireflyTex = makeGlowSpriteTex('#e4ff96', 'rgba(180, 255, 110, 0.30)');
+
+    function makeWoodPlankTex(baseHex, grainHex, seamHex, count = 8, horizontal = true) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 512, 512);
+      const rand = mulberry32(horizontal ? 33 : 77);
+      const step = 512 / count;
+      for (let i = 0; i < count; i++) {
+        const delta = (rand() - 0.5) * 0.12;
+        ctx.fillStyle = delta > 0 ? `rgba(255,248,232,${delta})` : `rgba(38,20,8,${-delta})`;
+        if (horizontal) {
+          ctx.fillRect(0, i * step, 512, step);
+          ctx.strokeStyle = grainHex;
+          ctx.lineWidth = 1.5;
+          for (let g = 0; g < 6; g++) {
+            const gy = i * step + 5 + rand() * (step - 10);
+            ctx.beginPath();
+            ctx.moveTo(0, gy);
+            ctx.bezierCurveTo(170, gy + (rand() - 0.5) * 8, 340, gy + (rand() - 0.5) * 8, 512, gy);
+            ctx.stroke();
+          }
+          ctx.fillStyle = seamHex;
+          ctx.fillRect(0, i * step, 512, 3);
+        } else {
+          ctx.fillRect(i * step, 0, step, 512);
+          ctx.fillStyle = seamHex;
+          ctx.fillRect(i * step, 0, 3, 512);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeSignboardTex() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 512;
+      const ctx = c.getContext('2d');
+      const planks = ['#c79b68', '#be905c', '#caa06e', '#b98b57', '#c59865'];
+      const ph = 512 / 5;
+      const rand = mulberry32(99);
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = planks[i];
+        ctx.fillRect(0, i * ph, 1024, ph);
+        ctx.strokeStyle = 'rgba(84, 50, 22, 0.16)';
+        ctx.lineWidth = 2.5;
+        for (let g = 0; g < 7; g++) {
+          const gy = i * ph + 10 + rand() * (ph - 20);
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.bezierCurveTo(320, gy + (rand() - 0.5) * 18, 680, gy + (rand() - 0.5) * 18, 1024, gy);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(56, 33, 14, 0.36)';
+        ctx.fillRect(0, i * ph, 1024, 4);
+      }
+      // Subtle dark wood frame edge
+      ctx.strokeStyle = 'rgba(66, 39, 18, 0.55)';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, 1010, 498);
+
+      // Carved dark-walnut 「一沐」 calligraphy with soft bevel highlight
+      ctx.font = '700 220px "Songti TC", "Noto Serif TC", "PingFang TC", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255, 240, 215, 0.28)';
+      ctx.fillText('一 沐', 514, 272);
+      ctx.fillStyle = '#3b210e';
+      ctx.fillText('一 沐', 512, 266);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeToiletPlaqueTex() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#a83434';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = 'rgba(255,245,235,0.5)';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(10, 10, 236, 236);
+      ctx.fillStyle = '#fbf7f0';
+      ctx.fillRect(124, 48, 8, 160);
+      // Female
+      ctx.beginPath(); ctx.arc(72, 72, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(58, 95); ctx.lineTo(86, 95); ctx.lineTo(98, 158); ctx.lineTo(46, 158); ctx.closePath(); ctx.fill();
+      ctx.fillRect(58, 158, 10, 44); ctx.fillRect(76, 158, 10, 44);
+      // Male
+      ctx.beginPath(); ctx.arc(184, 72, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(164, 95, 40, 56); ctx.fillRect(151, 98, 11, 44); ctx.fillRect(206, 98, 11, 44);
+      ctx.fillRect(168, 151, 13, 51); ctx.fillRect(187, 151, 13, 51);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. EXACT MAP GEOMETRY, SCULPTED TERRAIN & 2048x2048 PAINTED GROUND
+    // =========================================================================
+    function createPolygonXZ(pts, subdiv = 6) {
+      const v2 = pts.map(([x, z]) => new THREE.Vector2(x, z));
+      const spline = new THREE.SplineCurve([...v2, v2[0]]);
+      return spline.getPoints(pts.length * subdiv).map(p => [p.x, p.y]);
+    }
+
+    function pointInPoly(x, z, poly) {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], zi = poly[i][1];
+        const xj = poly[j][0], zj = poly[j][1];
+        if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi + 1e-9) + xi)) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    }
+
+    function distToPolyEdge(x, z, poly) {
+      let minD = 999;
+      for (let i = 0; i < poly.length; i++) {
+        const [ax, az] = poly[i];
+        const [bx, bz] = poly[(i + 1) % poly.length];
+        const vx = bx - ax, vz = bz - az;
+        const wx = x - ax, wz = z - az;
+        const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / (vx * vx + vz * vz + 1e-9)));
+        const d = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+        if (d < minD) minD = d;
+      }
+      return minD;
+    }
+
+    // Signed distance: positive inside, negative outside
+    function signedDistPoly(x, z, poly) {
+      const d = distToPolyEdge(x, z, poly);
+      return pointInPoly(x, z, poly) ? d : -d;
+    }
+
+    // Faithful campsite polygons matching the uploaded 一沐 map
+    const clearingPoly = createPolygonXZ([
+      [-9.2, -4.6], [-5.6, -6.2], [-0.8, -6.3], [4.2, -5.0],
+      [7.8, -2.6],  [9.8, 0.2],   [8.4, 3.8],   [7.0, 7.6],
+      [4.5, 8.8],   [0.6, 6.2],   [-2.4, 4.9],  [-6.2, 4.8],
+      [-8.8, 2.5],  [-9.8, -0.8], [-9.6, -3.4]
+    ], 5);
+
+    const plateauPoly = createPolygonXZ([
+      [-8.6, -4.2], [-5.2, -5.7], [-0.8, -5.8], [3.8, -4.6],
+      [6.4, -2.5],  [6.6, -1.6],  [2.6, -1.9],  [-1.5, -1.8],
+      [-1.9, 1.9],  [-4.4, 2.5],  [-7.2, 1.8],  [-8.6, 0.1],
+      [-8.8, -2.8]
+    ], 5);
+
+    const lawnPoly = createPolygonXZ([
+      [-1.4, -2.1], [3.0, -2.1], [6.4, -1.8], [6.6, 0.8],
+      [3.2, 1.7],   [-0.6, 1.8], [-1.6, 0.6]
+    ], 4);
+
+    // Curving Main Road from bottom-right Entrance (入口) up between B區 and Lawn to A區
+    const roadCurve2D = new THREE.SplineCurve([
+      new THREE.Vector2(6.6, 10.6),
+      new THREE.Vector2(4.9, 8.2),
+      new THREE.Vector2(2.8, 6.4),
+      new THREE.Vector2(0.6, 4.3),
+      new THREE.Vector2(-0.95, 1.9),
+      new THREE.Vector2(-1.62, -0.5),
+      new THREE.Vector2(-1.88, -2.75)
+    ]);
+    const roadSamples = roadCurve2D.getPoints(90);
+
+    function distToRoad(x, z) {
+      let minD = 999, bestT = 0;
+      for (let i = 0; i < roadSamples.length; i++) {
+        const d = Math.hypot(x - roadSamples[i].x, z - roadSamples[i].y);
+        if (d < minD) { minD = d; bestT = i / (roadSamples.length - 1); }
+      }
+      return { d: minD, t: bestT };
+    }
+
+    // Smooth Mountain-Terrace Elevation Function (新竹橫山 海拔620公尺 hillside)
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function getGroundY(x, z) {
+      const sdPlat = signedDistPoly(x, z, plateauPoly);
+      const sdLawn = signedDistPoly(x, z, lawnPoly);
+      const sdUpper = Math.max(sdPlat, sdLawn);
+      const sdClear = signedDistPoly(x, z, clearingPoly);
+
+      // Upper campsite terrace height (~1.05), lower orchard/entrance hillside (~0.32)
+      const upperBlend = smoothstep(-1.6, 0.65, sdUpper);
+      let y = 0.30 + upperBlend * 0.76;
+
+      // Gentle hillside slope downward toward bottom-right entrance
+      if (sdUpper < 0) {
+        const slopeFade = smoothstep(1.0, 9.5, z);
+        y -= slopeFade * 0.24;
+      }
+
+      // Smoothly ramp the curving road so vehicles drive gently up onto the terrace
+      const rd = distToRoad(x, z);
+      if (rd.d < 1.9) {
+        const roadY = 0.22 + smoothstep(0.14, 0.68, rd.t) * 0.85;
+        const rBlend = 1 - smoothstep(0.85, 1.9, rd.d);
+        y = y * (1 - rBlend) + roadY * rBlend;
+      }
+
+      // Surrounding mountain hills rising softly outside the clearing (especially back mountains -Z!)
+      if (sdClear < -0.5) {
+        const out = smoothstep(-0.5, -14.0, sdClear);
+        const undul = fbm(x * 0.08 + 5, z * 0.08 + 3, 3) * 2.4;
+        // 3 lush scenic mountain ridges behind the campsite (-Z) matching the map!
+        const backBoost = smoothstep(-6.0, -24.0, z) * 4.2;
+        const p1 = Math.exp(-((x + 9.5) ** 2 + (z + 15.5) ** 2) / 36) * 4.4;
+        const p2 = Math.exp(-((x + 0.8) ** 2 + (z + 17.5) ** 2) / 44) * 5.2;
+        const p3 = Math.exp(-((x - 8.5) ** 2 + (z + 15.5) ** 2) / 38) * 4.3;
+        y += out * (0.4 + undul + backBoost) + p1 + p2 + p3;
+      }
+
+      // Subtle natural micro-undulation on grass (keep building pads flat)
+      const micro = (fbm(x * 0.28 + 11, z * 0.28 + 7, 2) - 0.5) * 0.06;
+      return y + micro * (1 - upperBlend * 0.65);
+    }
+
+    // 2048x2048 Hand-Painted Procedural Terrain Texture (Albedo + Bump)
+    const TERRAIN_SIZE = 96; // covers -48..+48
+    function buildTerrainTextures() {
+      const size = 2048;
+      const colCanvas = document.createElement('canvas');
+      colCanvas.width = size; colCanvas.height = size;
+      const ctx = colCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = 1024; bumpCanvas.height = 1024;
+      const bctx = bumpCanvas.getContext('2d');
+
+      const toPx = (wx, wz) => [
+        ((wx / TERRAIN_SIZE) + 0.5) * size,
+        ((wz / TERRAIN_SIZE) + 0.5) * size
+      ];
+
+      // 1) Deep Lush Mountain Forest Floor Base
+      ctx.fillStyle = '#1b3e1f';
+      ctx.fillRect(0, 0, size, size);
+      bctx.fillStyle = '#808080';
+      bctx.fillRect(0, 0, 1024, 1024);
+
+      const rand = mulberry32(2026);
+      // Organic dappled forest floor moss & leaf variation
+      for (let i = 0; i < 600; i++) {
+        const px = rand() * size, py = rand() * size;
+        const r = 18 + rand() * 75;
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(38, 84, 38, 0.28)' : 'rgba(18, 46, 22, 0.32)';
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Helper to trace polygon on canvas
+      function tracePoly(targetCtx, poly, scaleFactor = 1) {
+        targetCtx.beginPath();
+        poly.forEach(([x, z], idx) => {
+          const [px, py] = toPx(x, z);
+          if (idx === 0) targetCtx.moveTo(px * scaleFactor, py * scaleFactor);
+          else targetCtx.lineTo(px * scaleFactor, py * scaleFactor);
+        });
+        targetCtx.closePath();
+      }
+
+      // 2) Sunlit Campsite Clearing Meadow (Soft Feathered Forest Edge!)
+      ctx.save();
+      ctx.filter = 'blur(26px)';
+      tracePoly(ctx, clearingPoly);
+      ctx.fillStyle = '#538938';
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.filter = 'blur(10px)';
+      tracePoly(ctx, clearingPoly);
+      ctx.fillStyle = '#6da643';
+      ctx.fill();
+      ctx.restore();
+
+      // Clip inside clearing for rich grass striping, mottling & gravel
+      ctx.save();
+      tracePoly(ctx, clearingPoly);
+      ctx.clip();
+
+      // Subtle hillside diagonal meadow stripes (tasteful & realistic homage to the map!)
+      ctx.save();
+      ctx.translate(size / 2, size / 2);
+      ctx.rotate(0.18);
+      ctx.translate(-size / 2, -size / 2);
+      for (let sx = 500; sx < 1550; sx += 44) {
+        ctx.fillStyle = 'rgba(130, 186, 78, 0.22)';
+        ctx.fillRect(sx, 500, 22, 1050);
+      }
+      ctx.restore();
+
+      // Natural sunlit meadow mottling patches
+      for (let i = 0; i < 420; i++) {
+        const wx = -11 + rand() * 22;
+        const wz = -7 + rand() * 17;
+        const [px, py] = toPx(wx, wz);
+        const r = 12 + rand() * 52;
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(138, 192, 82, 0.16)' : 'rgba(72, 126, 46, 0.16)';
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // 3) Central Smooth Sunlit Lawn (between Road & 營本部)
+      ctx.save();
+      ctx.filter = 'blur(8px)';
+      tracePoly(ctx, lawnPoly);
+      ctx.fillStyle = '#7bb44c';
+      ctx.fill();
+      ctx.restore();
+
+      // 4) Authentic 草地碎石 (Warm Sunlit Gravel + Grass Plateau for A區 & B區)
+      ctx.save();
+      ctx.filter = 'blur(14px)';
+      tracePoly(ctx, plateauPoly);
+      ctx.fillStyle = '#aebf76';
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      tracePoly(ctx, plateauPoly);
+      ctx.clip();
+      // Blended warm gravel patches & lush grass edges
+      for (let i = 0; i < 260; i++) {
+        const wx = -9 + rand() * 16;
+        const wz = -6 + rand() * 9;
+        const [px, py] = toPx(wx, wz);
+        const r = 10 + rand() * 34;
+        ctx.fillStyle = rand() > 0.44 ? 'rgba(202, 194, 152, 0.30)' : 'rgba(118, 174, 72, 0.30)';
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      }
+      // Fine realistic pebble speckles on 草地碎石
+      const pebbles = ['#c4bc94', '#a8a280', '#d6cfa8', '#8d8a6b', '#8cb05c'];
+      for (let i = 0; i < 6500; i++) {
+        const wx = -9 + rand() * 16;
+        const wz = -6 + rand() * 9;
+        const [px, py] = toPx(wx, wz);
+        ctx.fillStyle = pebbles[Math.floor(rand() * pebbles.length)];
+        const pr = 0.8 + rand() * 1.9;
+        ctx.fillRect(px, py, pr, pr);
+      }
+      ctx.restore();
+
+      // Fine organic grass grain across entire clearing
+      for (let i = 0; i < 7500; i++) {
+        const wx = -11 + rand() * 22;
+        const wz = -7 + rand() * 17;
+        const [px, py] = toPx(wx, wz);
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(182, 224, 118, 0.16)' : 'rgba(42, 82, 28, 0.16)';
+        ctx.fillRect(px, py, 1.5, 2.2);
+      }
+      ctx.restore(); // end clearing clip
+
+      // 5) Soft Dark Ambient Occlusion Ring Where Dense Forest Meets Clearing!
+      ctx.save();
+      ctx.filter = 'blur(18px)';
+      tracePoly(ctx, clearingPoly);
+      ctx.strokeStyle = 'rgba(18, 44, 20, 0.58)';
+      ctx.lineWidth = 34;
+      ctx.stroke();
+      ctx.restore();
+
+      // 6) Organic Feathered Curving Main Path (入口 -> A區/B區) — Camp WOW Style!
+      function strokeRoad(targetCtx, widthPx, color, blurPx = 0, jitter = 0, scaleF = 1) {
+        targetCtx.save();
+        if (blurPx > 0) targetCtx.filter = `blur(${blurPx}px)`;
+        targetCtx.beginPath();
+        roadSamples.forEach((pt, idx) => {
+          const [px, py] = toPx(pt.x, pt.y);
+          const jx = jitter ? (Math.sin(idx * 1.7) * jitter) : 0;
+          const jy = jitter ? (Math.cos(idx * 2.1) * jitter) : 0;
+          if (idx === 0) targetCtx.moveTo((px + jx) * scaleF, (py + jy) * scaleF);
+          else targetCtx.lineTo((px + jx) * scaleF, (py + jy) * scaleF);
+        });
+        targetCtx.strokeStyle = color;
+        targetCtx.lineWidth = widthPx * scaleF;
+        targetCtx.lineCap = 'round';
+        targetCtx.lineJoin = 'round';
+        targetCtx.stroke();
+        targetCtx.restore();
+      }
+
+      // Soft dirt/grass transition shoulder
+      strokeRoad(ctx, 50, 'rgba(138, 134, 96, 0.45)', 7, 2.8);
+      // Main creamy crushed-gravel pathway
+      strokeRoad(ctx, 37, '#ddd4bc', 2, 1.8);
+      // Warm sunlit center crown
+      strokeRoad(ctx, 24, '#e8e0ca', 3, 1.2);
+      // Subtle twin tire tracks for realism
+      strokeRoad(ctx, 16, 'rgba(190, 178, 150, 0.25)', 1.5, 0.5);
+
+      // Subtle gravel pebbles along the road
+      for (let i = 0; i < 1400; i++) {
+        const idx = Math.floor(rand() * roadSamples.length);
+        const pt = roadSamples[idx];
+        const wx = pt.x + (rand() - 0.5) * 1.65;
+        const wz = pt.y + (rand() - 0.5) * 1.65;
+        const [px, py] = toPx(wx, wz);
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(165,152,126,0.42)' : 'rgba(248,242,226,0.45)';
+        ctx.fillRect(px, py, 1.4, 1.4);
+      }
+
+      // Subtle painted directional chevron near Entrance (入口)
+      const pEnt = roadCurve2D.getPointAt(0.18);
+      const tEnt = roadCurve2D.getTangentAt(0.18);
+      const [epx, epy] = toPx(pEnt.x, pEnt.y);
+      ctx.save();
+      ctx.translate(epx, epy);
+      ctx.rotate(Math.atan2(tEnt.y, tEnt.x) + Math.PI / 2);
+      ctx.strokeStyle = 'rgba(72, 62, 50, 0.52)';
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 14); ctx.lineTo(0, -10);
+      ctx.moveTo(-7, -3); ctx.lineTo(0, -11); ctx.lineTo(7, -3);
+      ctx.stroke();
+      ctx.restore();
+
+      // Secondary footpath spur from main road to 營本部 veranda & 特別區 decks
+      ctx.save();
+      ctx.filter = 'blur(3px)';
+      ctx.strokeStyle = 'rgba(222, 212, 186, 0.72)';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const [r1x, r1y] = toPx(-1.2, -0.5);
+      const [r2x, r2y] = toPx(2.8, -0.7);
+      ctx.moveTo(r1x, r1y); ctx.quadraticCurveTo((r1x + r2x) / 2, r1y + 10, r2x, r2y);
+      ctx.stroke();
+      ctx.restore();
+
+      // Subtle bump texture for micro-grain
+      for (let i = 0; i < 16000; i++) {
+        const bx = rand() * 1024, by = rand() * 1024;
+        bctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)';
+        bctx.fillRect(bx, by, 2, 2);
+      }
+      strokeRoad(bctx, 36, '#6e6e6e', 2, 1.0, 0.5);
+
+      const albedoTex = new THREE.CanvasTexture(colCanvas);
+      albedoTex.colorSpace = THREE.SRGBColorSpace;
+      albedoTex.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+
+      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+      return { albedoTex, bumpTex };
+    }
+
+    const { albedoTex, bumpTex } = buildTerrainTextures();
+    const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, 190, 190);
+    terrainGeo.rotateX(-Math.PI / 2);
+    const tPos = terrainGeo.attributes.position;
+    for (let i = 0; i < tPos.count; i++) {
+      const vx = tPos.getX(i);
+      const vz = tPos.getZ(i);
+      tPos.setY(i, getGroundY(vx, vz));
+    }
+    terrainGeo.computeVertexNormals();
+
+    const terrainMat = new THREE.MeshStandardMaterial({
+      map: albedoTex,
+      bumpMap: bumpTex,
+      bumpScale: 0.045,
+      roughness: 0.92,
+      metalness: 0.0
+    });
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    scene.add(terrainMesh);
+
+    // =========================================================================
+    // 4. LIGHTING RIG (DAY / GOLDEN SUNSET / COZY NIGHT)
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight(0xd9efff, 0x3b6330, 0.85);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff5e0, 2.35);
+    sunLight.position.set(16, 22, 14);
+    sunLight.castShadow = true;
+    const shadowRes = isMobile ? 2048 : 4096;
+    sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+    sunLight.shadow.camera.near = 4;
+    sunLight.shadow.camera.far = 70;
+    const sExt = 20;
+    sunLight.shadow.camera.left = -sExt;
+    sunLight.shadow.camera.right = sExt;
+    sunLight.shadow.camera.top = sExt;
+    sunLight.shadow.camera.bottom = -sExt;
+    sunLight.shadow.bias = -0.00035;
+    sunLight.shadow.normalBias = 0.025;
+    scene.add(sunLight);
+
+    const bounceLight = new THREE.DirectionalLight(0xbbe0ff, 0.42);
+    bounceLight.position.set(-18, 12, -14);
+    scene.add(bounceLight);
+
+    // Night & Dusk dynamic light registries
+    const warmPointLights = [];
+    const glowSprites = [];
+    const emissiveMats = [];
+    const stringBulbMats = [];
+    const animatedFlames = [];
+    const swayingFoliage = [];
+    const clickableMeshes = [];
+
+    function registerZone(obj, zoneId) {
+      obj.traverse(ch => {
+        if (ch.isMesh) {
+          ch.userData.zoneId = zoneId;
+          clickableMeshes.push(ch);
+        }
+      });
+    }
+
+    function addZoneClickPad(x, z, r, zoneId) {
+      const m = new THREE.Mesh(
+        new THREE.CylinderGeometry(r, r, 0.25, 16),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      m.position.set(x, getGroundY(x, z) + 0.12, z);
+      m.userData.zoneId = zoneId;
+      scene.add(m);
+      clickableMeshes.push(m);
+    }
+
+    function addWarmGlow(parent, x, y, z, scale = 1.6) {
+      const mat = new THREE.SpriteMaterial({
+        map: warmGlowTex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(x, y, z);
+      sp.scale.set(scale, scale, 1);
+      sp.userData.baseScale = scale;
+      parent.add(sp);
+      glowSprites.push(sp);
+      return sp;
+    }
+
+    // Shared PBR Material Factory
+    function pbr(color, roughness = 0.84, metalness = 0.0, extra = {}) {
+      return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+    }
+
+    // =========================================================================
+    // 5. DENSE SURROUNDING LUSH FOREST CANOPY (SILKY SMOOTH CLAY SPHERES!)
+    // =========================================================================
+    // Smooth indexed SphereGeometry with gentle harmonic organic sculpting -> ZERO flat facets!
+    function makeOrganicBlobGeo(radius = 1, wSeg = 22, hSeg = 16, wobble = 0.085, seed = 1) {
+      const geo = new THREE.SphereGeometry(radius, wSeg, hSeg);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        // Smooth analytic 3D harmonics guarantee identical displacement across UV seam!
+        const w =
+          Math.sin(vx * 2.6 + seed * 1.7) * Math.cos(vz * 2.4 - seed) * 0.55 +
+          Math.sin(vy * 3.1 + vx * 1.9 + seed) * 0.35 +
+          Math.cos(vz * 3.3 - vy * 2.2) * 0.25;
+        const s = 1 + w * wobble;
+        pos.setXYZ(i, vx * s, vy * s * 0.90, vz * s);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildDenseForestRing() {
+      const canopyInstances = [];
+      const rand = mulberry32(777);
+      const forestColors = [0x1c4a21, 0x225626, 0x2a662d, 0x18411d, 0x347133, 0x1f5224, 0x255d29];
+
+      // 1) Dense multi-ring silky-smooth sculpted 3D forest canopy wall hugging clearing & outer slopes
+      for (let i = 0; i < 820; i++) {
+        const x = (rand() - 0.5) * 68;
+        const z = (rand() - 0.5) * 60;
+        const sd = signedDistPoly(x, z, clearingPoly);
+        if (sd > -0.75) continue;
+        const rd = distToRoad(x, z);
+        if (rd.d < 2.4) continue;
+        if (Math.hypot(x - 8.6, z + 1.55) < 2.7) continue; // Keep 「一沐」 signboard clearly framed!
+
+        const gy = getGroundY(x, z);
+        const distOut = -sd;
+        // Keep foreground trees nicely proportioned so they frame instead of blocking the entrance
+        const fgCap = z > 6.5 ? 0.78 : 1.0;
+        const baseR = (distOut < 5.0
+          ? (0.85 + rand() * 0.72)
+          : (1.15 + rand() * 1.15)) * fgCap;
+
+        const col = forestColors[Math.floor(rand() * forestColors.length)];
+        canopyInstances.push({
+          x,
+          y: gy + baseR * 0.58,
+          z,
+          sx: baseR * (0.95 + rand() * 0.24),
+          sy: baseR * (0.82 + rand() * 0.32),
+          sz: baseR * (0.95 + rand() * 0.24),
+          ry: rand() * Math.PI * 2,
+          color: col
+        });
+      }
+
+      const blobGeo = makeOrganicBlobGeo(1.0, 20, 14, 0.08, 4);
+      const blobMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.86,
+        metalness: 0.0
+      });
+      const inst = new THREE.InstancedMesh(blobGeo, blobMat, canopyInstances.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const tmpC = new THREE.Color();
+      canopyInstances.forEach((c, idx) => {
+        dummy.position.set(c.x, c.y, c.z);
+        dummy.rotation.set(0, c.ry, 0);
+        dummy.scale.set(c.sx, c.sy, c.sz);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        tmpC.setHex(c.color);
+        inst.setColorAt(idx, tmpC);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.instanceColor.needsUpdate = true;
+      scene.add(inst);
+    }
+
+    // =========================================================================
+    // 6. BOTANICAL TREES, SHRUBS & 橘子園 (ORANGE ORCHARD)
+    // =========================================================================
+    const trunkMat = pbr(0x6b4b32, 0.9);
+    const shrubGeo = makeOrganicBlobGeo(1.0, 16, 12, 0.09, 9);
+
+    function addShrubCluster(parent, x, y, z, scale = 0.35, colorHex = 0x457c37) {
+      const m = new THREE.Mesh(shrubGeo, pbr(colorHex, 0.86));
+      m.position.set(x, y + scale * 0.55, z);
+      m.scale.set(scale * 1.15, scale * 0.78, scale);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    }
+
+    // Sculpted Broadleaf Tree (Camp WOW silky-smooth soft-clay multi-cluster canopy!)
+    const leafClusterGeo = makeOrganicBlobGeo(1.0, 22, 16, 0.075, 2);
+    function createBroadleafTree(x, z, style = 'lime', scale = 1.0, rand = Math.random) {
+      const g = new THREE.Group();
+      const gy = getGroundY(x, z);
+      g.position.set(x, gy, z);
+      g.scale.setScalar(scale);
+
+      const trunkH = 0.88 + rand() * 0.25;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.135, trunkH, 10), trunkMat);
+      trunk.position.y = trunkH * 0.5;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      g.add(trunk);
+
+      const palette = style === 'lime'
+        ? [0x7eb844, 0x8bc44d, 0x6ba53b]
+        : [0x4c8843, 0x3e7738, 0x5d994e];
+
+      const clusters = [
+        [0, trunkH + 0.55, 0, 0.62, palette[0]],
+        [-0.36, trunkH + 0.35, 0.22, 0.44, palette[2]],
+        [0.36, trunkH + 0.38, -0.18, 0.46, palette[1]],
+        [0.08, trunkH + 0.92, 0.05, 0.42, palette[1]]
+      ];
+      clusters.forEach(([cx, cy, cz, cr, col]) => {
+        const b = new THREE.Mesh(leafClusterGeo, pbr(col, 0.84));
+        b.position.set(cx, cy, cz);
+        b.scale.setScalar(cr);
+        b.rotation.set(rand() * 3, rand() * 3, 0);
+        b.castShadow = true;
+        b.receiveShadow = true;
+        g.add(b);
+      });
+
+      addContactShadow(scene, x, gy, z, 1.8 * scale, 1.8 * scale, 0.52);
+      g.userData = { phase: rand() * Math.PI * 2, amp: 0.015 };
+      swayingFoliage.push(g);
+      scene.add(g);
+      return g;
+    }
+
+    // Sculpted Tapered Cypress / Mountain Pine Tree (Hsinchu Hengshan conifer!)
+    function createCypressTree(x, z, scale = 1.0, rand = Math.random) {
+      const g = new THREE.Group();
+      const gy = getGroundY(x, z);
+      g.position.set(x, gy, z);
+      g.scale.setScalar(scale);
+
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 0.65, 8), trunkMat);
+      trunk.position.y = 0.32;
+      trunk.castShadow = true;
+      g.add(trunk);
+
+      const layers = [
+        { y: 0.85, r: 0.56, h: 0.95, col: 0x2f6832 },
+        { y: 1.42, r: 0.45, h: 0.90, col: 0x3a763a },
+        { y: 1.95, r: 0.32, h: 0.82, col: 0x488542 },
+        { y: 2.40, r: 0.17, h: 0.62, col: 0x58964c }
+      ];
+      layers.forEach(l => {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(l.r, l.h, 12), pbr(l.col, 0.86));
+        cone.position.y = l.y;
+        cone.castShadow = true;
+        cone.receiveShadow = true;
+        g.add(cone);
+      });
+
+      addContactShadow(scene, x, gy, z, 1.45 * scale, 1.45 * scale, 0.52);
+      g.userData = { phase: rand() * Math.PI * 2, amp: 0.012 };
+      swayingFoliage.push(g);
+      scene.add(g);
+      return g;
+    }
+
+    function buildMapScatteredTrees() {
+      const rand = mulberry32(412);
+      const specs = [
+        [-8.6, -4.6, 'lime', 1.15],
+        [-9.2, -2.0, 'cypress', 1.1],
+        [-8.7, 1.9,  'lime', 1.05],
+        [-7.5, 4.3,  'emerald', 1.12],
+        [-4.5, 5.4,  'lime', 1.18],
+        [1.4,  7.6,  'emerald', 1.05],
+        // Upper rim trees matching map
+        [-2.3, -5.6, 'lime', 1.08],
+        [3.9,  -4.2, 'emerald', 1.10],
+        [6.6,  -2.5, 'lime', 1.15],
+        [5.8,  -3.3, 'cypress', 1.05],
+        // Roadside trees matching map
+        [-2.8, -2.1, 'emerald', 0.95],
+        [-2.2, 2.7,  'lime', 0.98],
+        [-1.3, 4.4,  'emerald', 1.02],
+        [0.4,  2.4,  'lime', 1.04],
+        [1.4,  3.8,  'emerald', 0.96],
+        [2.5,  5.3,  'lime', 0.95],
+        [7.4,  1.8,  'emerald', 1.05],
+        [-7.4, -4.5, 'cypress', 1.08]
+      ];
+      specs.forEach(([x, z, type, s]) => {
+        if (type === 'cypress') createCypressTree(x, z, s, rand);
+        else createBroadleafTree(x, z, type, s, rand);
+      });
+    }
+
+    // --- 橘子園 (Orange Orchard with 12 Glossy Miniature Citrus Trees & Harvest Crates) ---
+    function buildOrangeOrchard() {
+      const orchard = new THREE.Group();
+      const rand = mulberry32(808);
+      const coords = [
+        [2.9, 2.8], [4.2, 2.4], [5.5, 2.7], [6.6, 3.2],
+        [2.4, 4.0], [3.6, 3.7], [4.9, 3.8], [6.2, 4.3],
+        [3.3, 5.1], [4.6, 5.0], [5.8, 5.3],
+        [4.9, 6.2]
+      ];
+
+      const orangeGeo = new THREE.SphereGeometry(0.088, 10, 8);
+      const orangeMat = pbr(0xff7e14, 0.28, 0.02);
+
+      coords.forEach(([tx, tz]) => {
+        const tree = new THREE.Group();
+        const gy = getGroundY(tx, tz);
+        const s = 0.88 + rand() * 0.24;
+        tree.position.set(tx, gy, tz);
+        tree.scale.setScalar(s);
+
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.105, 0.62, 8), trunkMat);
+        tr.position.y = 0.31;
+        tr.castShadow = true;
+        tree.add(tr);
+
+        const c1 = new THREE.Mesh(leafClusterGeo, pbr(0x3a7732, 0.80));
+        c1.position.set(0, 0.82, 0);
+        c1.scale.set(0.56, 0.48, 0.56);
+        c1.castShadow = true;
+        c1.receiveShadow = true;
+        tree.add(c1);
+
+        const c2 = new THREE.Mesh(leafClusterGeo, pbr(0x4b8e3e, 0.80));
+        c2.position.set(0.18, 0.96, -0.10);
+        c2.scale.set(0.36, 0.32, 0.36);
+        c2.castShadow = true;
+        tree.add(c2);
+
+        const c3 = new THREE.Mesh(leafClusterGeo, pbr(0x428438, 0.80));
+        c3.position.set(-0.20, 0.88, 0.14);
+        c3.scale.set(0.34, 0.30, 0.34);
+        tree.add(c3);
+
+      // Bright glossy miniature tangerines clearly clustered across top & sides of dark-green citrus canopy!
+        const fruits = [
+          [0.44, 0.84, 0.18], [-0.43, 0.86, 0.18], [0.16, 0.82, 0.46],
+          [-0.20, 0.84, -0.44], [0.36, 1.08, -0.16], [-0.28, 1.06, 0.26],
+          [0.05, 1.24, 0.08], [0.22, 1.16, 0.28], [-0.14, 1.18, -0.22],
+          [0.32, 0.94, 0.34]
+        ];
+        fruits.forEach(([fx, fy, fz]) => {
+          const o = new THREE.Mesh(orangeGeo, orangeMat);
+          o.position.set(fx, fy, fz);
+          o.castShadow = true;
+          tree.add(o);
+        });
+
+        addContactShadow(scene, tx, gy, tz, 1.35 * s, 1.35 * s, 0.46);
+        tree.userData = { phase: rand() * Math.PI * 2, amp: 0.015 };
+        swayingFoliage.push(tree);
+        orchard.add(tree);
+      });
+
+      // Wooden harvest crates overflowing with picked oranges + rustic ladder
+      const crateX = 4.05, crateZ = 4.55;
+      const crateY = getGroundY(crateX, crateZ);
+      const crate = new THREE.Group();
+      crate.position.set(crateX, crateY, crateZ);
+      crate.rotation.y = 0.4;
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.28, 0.40),
+        pbr(0xffffff, 0.86, 0, { map: makeWoodPlankTex('#b5824c', 'rgba(70,40,15,0.18)', 'rgba(50,28,10,0.42)', 4, true) })
+      );
+      box.position.y = 0.14;
+      box.castShadow = true;
+      crate.add(box);
+      for (let i = 0; i < 8; i++) {
+        const o = new THREE.Mesh(orangeGeo, orangeMat);
+        o.position.set(-0.16 + (i % 4) * 0.105, 0.29 + (i >= 4 ? 0.05 : 0), -0.07 + Math.floor(i / 4) * 0.13);
+        crate.add(o);
+      }
+      orchard.add(crate);
+
+      registerZone(orchard, 'orchard');
+      addZoneClickPad(4.4, 4.2, 2.8, 'orchard');
+      scene.add(orchard);
+    }
+
+    // =========================================================================
+    // 7. ARCHITECTURAL HERO MODELS (FAITHFUL TO MAP & REAL PHOTOS)
+    // =========================================================================
+
+    function createArchWindow(w, h, d = 0.06) {
+      const g = new THREE.Group();
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.09, h + 0.09, d), pbr(0x3a2d24, 0.78));
+      g.add(frame);
+
+      // Warm interior backing glow (lights up softly at sunset & warmly at night!)
+      const innerMat = new THREE.MeshStandardMaterial({
+        color: 0x2c4254,
+        emissive: new THREE.Color(0xffbd59),
+        emissiveIntensity: 0.0,
+        roughness: 0.18,
+        metalness: 0.25
+      });
+      emissiveMats.push(innerMat);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, d + 0.015), innerMat);
+      g.add(glass);
+
+      // Delicate wooden window mullions
+      const mV = new THREE.Mesh(new THREE.BoxGeometry(0.028, h, d + 0.025), pbr(0x3a2d24, 0.8));
+      const mH = new THREE.Mesh(new THREE.BoxGeometry(w, 0.028, d + 0.025), pbr(0x3a2d24, 0.8));
+      g.add(mV, mH);
+      return g;
+    }
+
+    // Helper: Camp WOW Signature Catenary String Lights (燈串)!
+    function addStringLights(parent, p1, p2, sag = 0.32, bulbCount = 9) {
+      const pts = [];
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20;
+        const p = new THREE.Vector3().lerpVectors(p1, p2, t);
+        p.y -= Math.sin(t * Math.PI) * sag;
+        pts.push(p);
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const wire = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 20, 0.012, 4, false),
+        pbr(0x282624, 0.8)
+      );
+      parent.add(wire);
+
+      const bulbGeo = new THREE.SphereGeometry(0.042, 8, 6);
+      for (let i = 1; i < bulbCount; i++) {
+        const t = i / bulbCount;
+        const bp = curve.getPointAt(t);
+        const bMat = new THREE.MeshStandardMaterial({
+          color: 0xfff3d4,
+          emissive: new THREE.Color(0xffc966),
+          emissiveIntensity: 0.15,
+          roughness: 0.25
+        });
+        stringBulbMats.push(bMat);
+        const bulb = new THREE.Mesh(bulbGeo, bMat);
+        bulb.position.set(bp.x, bp.y - 0.04, bp.z);
+        parent.add(bulb);
+        if (i % 2 === 1) {
+          addWarmGlow(parent, bp.x, bp.y - 0.04, bp.z, 0.72);
+        }
+      }
+    }
+
+    // --- 7A. 營本部 (Architectural Camp HQ with Standing-Seam Slate-Blue Hipped Roof) ---
+    function buildCampHQ() {
+      const hx = 4.85, hz = -0.75;
+      const hy = getGroundY(hx, hz);
+      const hq = new THREE.Group();
+      hq.position.set(hx, hy, hz);
+      hq.rotation.y = -0.10;
+
+      const deckTex = makeWoodPlankTex('#9c7048', 'rgba(52,30,12,0.2)', 'rgba(38,22,10,0.46)', 10, true);
+      const sidingTex = makeWoodPlankTex('#c4986a', 'rgba(68,42,18,0.16)', 'rgba(54,32,14,0.34)', 8, true);
+
+      // Architectural concrete foundation plinth + wide wrap-front timber veranda
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.22, 2.75), pbr(0x7c7a74, 0.9));
+      plinth.position.set(-0.08, 0.11, 0);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      hq.add(plinth);
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(3.98, 0.10, 2.86), pbr(0xffffff, 0.84, 0, { map: deckTex }));
+      deck.position.set(-0.12, 0.26, 0);
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      hq.add(deck);
+
+      // Front wooden stairs facing lawn (-X)
+      for (let s = 0; s < 2; s++) {
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 1.12), pbr(0x8e643f, 0.86));
+        st.position.set(-2.22 - s * 0.24, 0.20 - s * 0.10, 0);
+        st.castShadow = true;
+        st.receiveShadow = true;
+        hq.add(st);
+      }
+
+      // Main warm plaster & timber cabin walls
+      const mainBody = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.48, 2.28), pbr(0xf1eadb, 0.88));
+      mainBody.position.set(0.32, 1.05, 0);
+      mainBody.castShadow = true;
+      mainBody.receiveShadow = true;
+      hq.add(mainBody);
+
+      // Lower cedar timber wainscoting
+      const lowerWood = new THREE.Mesh(new THREE.BoxGeometry(2.89, 0.48, 2.32), pbr(0xffffff, 0.84, 0, { map: sidingTex }));
+      lowerWood.position.set(0.32, 0.55, 0);
+      lowerWood.castShadow = true;
+      hq.add(lowerWood);
+
+      // Veranda support columns & sleek dark-steel railing
+      [-1.18, -0.58, 0.58, 1.18].forEach((pz, i) => {
+        if (i === 0 || i === 3) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.48, 0.11), pbr(0x4b382a, 0.82));
+          post.position.set(-1.95, 1.05, pz);
+          post.castShadow = true;
+          hq.add(post);
+        }
+      });
+      // Veranda side railings
+      [-0.88, 0.88].forEach(rz => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.62), pbr(0x363634, 0.55, 0.4));
+        rail.position.set(-1.95, 0.72, rz);
+        hq.add(rail);
+      });
+
+      // Warm timber front entrance door & glowing architectural windows
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.04, 0.62), pbr(0x6e472b, 0.78));
+      door.position.set(-1.12, 0.83, 0);
+      hq.add(door);
+      const doorGlass = createArchWindow(0.36, 0.48, 0.04);
+      doorGlass.rotation.y = Math.PI / 2;
+      doorGlass.position.set(-1.15, 0.96, 0);
+      hq.add(doorGlass);
+
+      // Front windows flanking door
+      [-0.70, 0.70].forEach(wz => {
+        const w = createArchWindow(0.46, 0.56);
+        w.rotation.y = Math.PI / 2;
+        w.position.set(-1.12, 1.10, wz);
+        hq.add(w);
+      });
+      // South windows facing 橘子園
+      [-0.35, 0.85].forEach(wx => {
+        const w = createArchWindow(0.76, 0.58);
+        w.position.set(wx, 1.10, 1.15);
+        hq.add(w);
+        addWarmGlow(hq, wx, 1.10, 1.42, 1.55);
+      });
+      // North window facing A區
+      const wN = createArchWindow(0.86, 0.56);
+      wN.position.set(0.32, 1.10, -1.15);
+      hq.add(wN);
+
+      // Iconic Slate-Blue Standing-Seam Hipped Roof (matching the map's blue hipped roof!)
+      const roofMat = pbr(0x436586, 0.46, 0.24);
+      const roofRimMat = pbr(0x324c66, 0.42, 0.30);
+
+      // Eave soffit fascia board
+      const fascia = new THREE.Mesh(new THREE.BoxGeometry(4.42, 0.14, 3.16), roofRimMat);
+      fascia.position.set(-0.04, 1.84, 0);
+      fascia.castShadow = true;
+      fascia.receiveShadow = true;
+      hq.add(fascia);
+
+      // True Hipped Roof Pyramid (4-sided chamfered frustum!)
+      const hipGeo = new THREE.CylinderGeometry(0.95, 2.86, 0.98, 4, 1);
+      hipGeo.rotateY(Math.PI / 4);
+      const hipRoof = new THREE.Mesh(hipGeo, roofMat);
+      hipRoof.scale.set(1.10, 1.0, 0.78);
+      hipRoof.position.set(-0.04, 2.38, 0);
+      hipRoof.castShadow = true;
+      hipRoof.receiveShadow = true;
+      hq.add(hipRoof);
+
+      // Crisp metallic standing-seam ribs along front/back roof slopes + ridge cap
+      const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.08, 0.16), roofRimMat);
+      ridgeCap.position.set(-0.04, 2.88, 0);
+      hq.add(ridgeCap);
+      for (let r = -2; r <= 2; r++) {
+        const rx = -0.04 + r * 0.30;
+        const ribF = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.036, 1.42), roofRimMat);
+        ribF.position.set(rx, 2.39, 1.05);
+        ribF.rotation.x = 0.746;
+        hq.add(ribF);
+        const ribB = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.036, 1.42), roofRimMat);
+        ribB.position.set(rx, 2.39, -1.05);
+        ribB.rotation.x = -0.746;
+        hq.add(ribB);
+      }
+
+      // Sleek matte chimney
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.85, 0.36), pbr(0x4c4844, 0.82));
+      chimney.position.set(0.92, 2.68, -0.64);
+      chimney.castShadow = true;
+      hq.add(chimney);
+
+      // Cozy veranda wooden bench + miniature landscaping shrubs around foundation
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.78), pbr(0x885c39, 0.82));
+      bench.position.set(-1.55, 0.42, 0.72);
+      bench.castShadow = true;
+      hq.add(bench);
+
+      addShrubCluster(hq, -2.15, 0.0, 1.25, 0.36, 0x457d38);
+      addShrubCluster(hq, -2.15, 0.0, -1.25, 0.34, 0x528d40);
+      addShrubCluster(hq, 1.65, 0.0, 1.55, 0.42, 0x3f7533);
+      addShrubCluster(hq, 0.15, 0.0, 1.56, 0.30, 0x589444);
+
+      // Porch architectural warm downlights
+      addWarmGlow(hq, -1.62, 1.62, 0, 2.2);
+      addWarmGlow(hq, -1.62, 1.62, -0.85, 1.3);
+      addWarmGlow(hq, -1.62, 1.62, 0.85, 1.3);
+      const hqLight = new THREE.PointLight(0xffb859, 0, 9.5, 1.6);
+      hqLight.position.set(-1.85, 1.65, 0.2);
+      hqLight.userData.maxIntensity = 5.4;
+      hq.add(hqLight);
+      warmPointLights.push(hqLight);
+
+      addContactShadow(scene, hx, hy, hz, 5.2, 4.0, 0.56);
+      registerZone(hq, 'hq');
+      scene.add(hq);
+    }
+
+    // --- 7B. 特別區 (Photorealistic Curved Cedar Barrel Cabin + White/Sky-Blue A-Frame + 炊事區) ---
+    function buildSpecialArea() {
+      const sx = -7.35, sz = -0.45;
+      const sy = getGroundY(sx, sz);
+      const special = new THREE.Group();
+      special.position.set(sx, sy, sz);
+
+      const cedarPlankTex = makeWoodPlankTex('#b65d33', 'rgba(72,30,10,0.22)', 'rgba(54,22,8,0.44)', 14, true);
+      const whitePlankTex = makeWoodPlankTex('#f0efe9', 'rgba(160,160,152,0.16)', 'rgba(130,130,124,0.26)', 12, true);
+      const deckTex = makeWoodPlankTex('#7b624d', 'rgba(42,30,20,0.22)', 'rgba(32,22,14,0.46)', 9, true);
+      const louverTex = makeWoodPlankTex('#e9e8e1', 'rgba(120,120,115,0.22)', 'rgba(90,90,86,0.45)', 18, true);
+
+      // 1) North Cabin: Curved Cedar Barrel-Arch Cabin (exact match to uploaded Photo 2!)
+      const barrel = new THREE.Group();
+      barrel.position.set(-0.18, 0, -1.02);
+      barrel.rotation.y = 0.08;
+
+      const d1 = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.18, 1.50), pbr(0xffffff, 0.86, 0, { map: deckTex }));
+      d1.position.y = 0.09;
+      d1.castShadow = true;
+      d1.receiveShadow = true;
+      barrel.add(d1);
+
+      const archShape = new THREE.Shape();
+      archShape.moveTo(-0.64, 0);
+      archShape.quadraticCurveTo(-0.62, 1.15, 0, 1.28);
+      archShape.quadraticCurveTo(0.62, 1.15, 0.64, 0);
+      archShape.closePath();
+
+      const archGeo = new THREE.ExtrudeGeometry(archShape, { depth: 1.68, bevelEnabled: false, curveSegments: 24 });
+      archGeo.center();
+      archGeo.rotateY(Math.PI / 2);
+      const archBody = new THREE.Mesh(archGeo, pbr(0xffffff, 0.72, 0.02, { map: cedarPlankTex }));
+      archBody.position.set(-0.14, 0.81, 0); // front at +0.70
+      archBody.castShadow = true;
+      archBody.receiveShadow = true;
+      barrel.add(archBody);
+
+      // Recessed crisp white front gable wall
+      const innerArch = new THREE.ExtrudeGeometry(archShape, { depth: 0.04, bevelEnabled: false, curveSegments: 24 });
+      innerArch.rotateY(Math.PI / 2);
+      const frontWall1 = new THREE.Mesh(innerArch, pbr(0xf5f5f0, 0.85));
+      frontWall1.position.set(0.70, 0.18, 0);
+      barrel.add(frontWall1);
+
+      // Detailed slatted white louvered door + silver door handle
+      const door1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.82, 0.46), pbr(0xffffff, 0.76, 0, { map: louverTex }));
+      door1.position.set(0.75, 0.59, 0);
+      door1.castShadow = true;
+      barrel.add(door1);
+      const handle1 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.025), pbr(0xcfd4d8, 0.25, 0.85));
+      handle1.position.set(0.79, 0.58, 0.17);
+      barrel.add(handle1);
+
+      // Signature Vivid Sky-Blue Front Arch Trim (Photo 2!)
+      const trimShape = new THREE.Shape();
+      trimShape.moveTo(-0.67, -0.02);
+      trimShape.quadraticCurveTo(-0.65, 1.20, 0, 1.33);
+      trimShape.quadraticCurveTo(0.65, 1.20, 0.67, -0.02);
+      trimShape.lineTo(0.56, -0.02);
+      trimShape.quadraticCurveTo(0.54, 1.08, 0, 1.20);
+      trimShape.quadraticCurveTo(-0.54, 1.08, -0.56, -0.02);
+      trimShape.closePath();
+      const trimGeo = new THREE.ExtrudeGeometry(trimShape, { depth: 0.22, bevelEnabled: false, curveSegments: 24 });
+      trimGeo.rotateY(Math.PI / 2);
+      const blueTrim1 = new THREE.Mesh(trimGeo, pbr(0x36a9e1, 0.48, 0.08));
+      blueTrim1.position.set(0.68, 0.18, 0);
+      blueTrim1.castShadow = true;
+      barrel.add(blueTrim1);
+
+      // Small glowing side dormer window + front transom
+      const sw1 = createArchWindow(0.32, 0.22, 0.06);
+      sw1.position.set(0.02, 0.88, 0.49);
+      sw1.rotation.x = -0.46;
+      barrel.add(sw1);
+
+      const tw1 = createArchWindow(0.24, 0.16, 0.05);
+      tw1.rotation.y = Math.PI / 2;
+      tw1.position.set(0.75, 1.14, 0);
+      barrel.add(tw1);
+
+      addWarmGlow(barrel, 0.92, 1.02, 0, 1.45);
+      special.add(barrel);
+
+      // 2) South Cabin: White & Sky-Blue A-Frame Cabin (exact match to uploaded Photo 2!)
+      const aframe = new THREE.Group();
+      aframe.position.set(-0.05, 0, 0.98);
+      aframe.rotation.y = -0.06;
+
+      const d2 = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.18, 1.54), pbr(0x6e6f6c, 0.88));
+      d2.position.y = 0.09;
+      d2.castShadow = true;
+      d2.receiveShadow = true;
+      aframe.add(d2);
+
+      const afShape = new THREE.Shape();
+      afShape.moveTo(-0.68, 0);
+      afShape.lineTo(-0.58, 0.52);
+      afShape.lineTo(-0.11, 1.40);
+      afShape.lineTo(0.11, 1.40);
+      afShape.lineTo(0.58, 0.52);
+      afShape.lineTo(0.68, 0);
+      afShape.closePath();
+
+      const afGeo = new THREE.ExtrudeGeometry(afShape, { depth: 1.70, bevelEnabled: false });
+      afGeo.center();
+      afGeo.rotateY(Math.PI / 2);
+      const afBody = new THREE.Mesh(afGeo, pbr(0xffffff, 0.78, 0.0, { map: whitePlankTex }));
+      afBody.position.set(-0.14, 0.87, 0);
+      afBody.castShadow = true;
+      afBody.receiveShadow = true;
+      aframe.add(afBody);
+
+      const door2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.84, 0.48), pbr(0xffffff, 0.76, 0, { map: louverTex }));
+      door2.position.set(0.75, 0.60, 0);
+      door2.castShadow = true;
+      aframe.add(door2);
+      const handle2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.025), pbr(0xcfd4d8, 0.25, 0.85));
+      handle2.position.set(0.79, 0.59, 0.18);
+      aframe.add(handle2);
+
+      const afTrimShape = new THREE.Shape();
+      afTrimShape.moveTo(-0.71, -0.02);
+      afTrimShape.lineTo(-0.61, 0.54);
+      afTrimShape.lineTo(-0.12, 1.45);
+      afTrimShape.lineTo(0.12, 1.45);
+      afTrimShape.lineTo(0.61, 0.54);
+      afTrimShape.lineTo(0.71, -0.02);
+      afTrimShape.lineTo(0.59, -0.02);
+      afTrimShape.lineTo(0.50, 0.49);
+      afTrimShape.lineTo(0.07, 1.32);
+      afTrimShape.lineTo(-0.07, 1.32);
+      afTrimShape.lineTo(-0.50, 0.49);
+      afTrimShape.lineTo(-0.59, -0.02);
+      afTrimShape.closePath();
+      const afTrimGeo = new THREE.ExtrudeGeometry(afTrimShape, { depth: 0.22, bevelEnabled: false });
+      afTrimGeo.rotateY(Math.PI / 2);
+      const blueTrim2 = new THREE.Mesh(afTrimGeo, pbr(0x32a7e0, 0.48, 0.08));
+      blueTrim2.position.set(0.70, 0.18, 0);
+      blueTrim2.castShadow = true;
+      aframe.add(blueTrim2);
+
+      const gw2 = createArchWindow(0.22, 0.16, 0.05);
+      gw2.rotation.y = Math.PI / 2;
+      gw2.position.set(0.75, 1.22, 0);
+      aframe.add(gw2);
+
+      addWarmGlow(aframe, 0.94, 1.05, 0, 1.45);
+      special.add(aframe);
+
+      // 3) Dedicated Outdoor 炊事區 (Timber Pergola + Kitchen Prep Table + Kettle + String Lights)
+      const cook = new THREE.Group();
+      cook.position.set(1.25, 0, 0.0);
+      const table = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.42, 1.02), pbr(0x9b6e45, 0.82));
+      table.position.y = 0.21;
+      table.castShadow = true;
+      cook.add(table);
+      const counterTop = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 1.06), pbr(0xdcdad2, 0.42, 0.18));
+      counterTop.position.y = 0.43;
+      cook.add(counterTop);
+      const stove = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.48), pbr(0x363a3e, 0.45, 0.55));
+      stove.position.set(0, 0.47, -0.15);
+      cook.add(stove);
+      const kettle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.15, 12), pbr(0xd4dce0, 0.22, 0.88));
+      kettle.position.set(0, 0.56, -0.18);
+      cook.add(kettle);
+      special.add(cook);
+
+      // String light connecting the two cabin porticos!
+      addStringLights(special, new THREE.Vector3(0.72, 1.38, -0.78), new THREE.Vector3(0.76, 1.42, 0.78), 0.24, 7);
+
+      // Landscaping shrubs around decks
+      addShrubCluster(special, -1.25, 0, -1.7, 0.40, 0x3b7130);
+      addShrubCluster(special, -1.25, 0, 1.75, 0.44, 0x468039);
+      addShrubCluster(special, 0.95, 0, 1.72, 0.34, 0x528d40);
+      addShrubCluster(special, 0.92, 0, -1.75, 0.32, 0x49843b);
+
+      const spLight = new THREE.PointLight(0xffbd64, 0, 7.2, 1.65);
+      spLight.position.set(1.2, 1.55, 0);
+      spLight.userData.maxIntensity = 4.0;
+      special.add(spLight);
+      warmPointLights.push(spLight);
+
+      addContactShadow(scene, sx - 0.1, sy, sz - 1.0, 2.8, 2.2, 0.54);
+      addContactShadow(scene, sx, sy, sz + 0.98, 2.8, 2.2, 0.54);
+      registerZone(special, 'special');
+      addZoneClickPad(sx + 0.1, sz, 2.2, 'special');
+      scene.add(special);
+    }
+
+    // --- 7C. 衛浴區 (Modern Timber & White Restroom Pavilion — Upper Left) ---
+    function buildToiletArea() {
+      const tx = -7.65, tz = -3.45;
+      const ty = getGroundY(tx, tz);
+      const wc = new THREE.Group();
+      wc.position.set(tx, ty, tz);
+      wc.rotation.y = 0.22;
+
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 1.25), pbr(0x888680, 0.9));
+      slab.position.y = 0.07;
+      slab.receiveShadow = true;
+      wc.add(slab);
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.05, 1.08), pbr(0xf2ece0, 0.88));
+      body.position.y = 0.65;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      wc.add(body);
+
+      // Vertical timber privacy slat panel
+      const slatMat = pbr(0xffffff, 0.82, 0, { map: makeWoodPlankTex('#9a6d45', 'rgba(55,30,12,0.2)', 'rgba(35,18,8,0.48)', 10, false) });
+      const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(1.60, 0.42, 1.12), slatMat);
+      frontTrim.position.y = 0.34;
+      wc.add(frontTrim);
+
+      [-0.32, 0.32].forEach((dx, i) => {
+        const d = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.78, 0.06), pbr(i === 0 ? 0xb45c5c : 0x567c9e, 0.78));
+        d.position.set(dx, 0.54, 0.55);
+        wc.add(d);
+      });
+
+      // Dark charcoal standing-seam shed roof
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.14, 1.38), pbr(0x3a434a, 0.48, 0.28));
+      roof.position.y = 1.24;
+      roof.rotation.x = 0.06;
+      roof.castShadow = true;
+      wc.add(roof);
+
+      // Clean architectural 🚻 sign plaque mounted neatly on roof eaves
+      const plaqueTex = makeToiletPlaqueTex();
+      const plaque = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.56, 0.06),
+        [
+          pbr(0x4a2424, 0.7), pbr(0x4a2424, 0.7), pbr(0x4a2424, 0.7), pbr(0x4a2424, 0.7),
+          new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.45 }),
+          new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.45 })
+        ]
+      );
+      plaque.position.set(0, 1.56, 0.48);
+      plaque.castShadow = true;
+      wc.add(plaque);
+
+      addWarmGlow(wc, 0, 1.05, 0.72, 1.35);
+      addShrubCluster(wc, -0.95, 0, 0.45, 0.32, 0x457c37);
+      addShrubCluster(wc, 0.95, 0, 0.45, 0.30, 0x4f8940);
+
+      addContactShadow(scene, tx, ty, tz, 2.3, 1.8, 0.52);
+      registerZone(wc, 'toilet');
+      scene.add(wc);
+    }
+
+    // --- 7D. High-Craft Miniature Glamping Tents + Tarps + Camp Furniture ---
+    function createGlampingTent(fabricHex, trimHex, style = 'ridge') {
+      const t = new THREE.Group();
+
+      // Neat groundsheet pad
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(1.50, 0.05, 1.72), pbr(0x6d7564, 0.92));
+      pad.position.y = 0.025;
+      pad.receiveShadow = true;
+      t.add(pad);
+
+      const fabricMat = pbr(fabricHex, 0.90);
+      const trimMat = pbr(trimHex, 0.88);
+      const innerGlowMat = new THREE.MeshStandardMaterial({
+        color: 0xe8dfd0,
+        emissive: new THREE.Color(0xffb852),
+        emissiveIntensity: 0,
+        roughness: 0.85
+      });
+      emissiveMats.push(innerGlowMat);
+
+      if (style === 'ridge') {
+        const s = new THREE.Shape();
+        s.moveTo(-0.68, 0);
+        s.lineTo(-0.60, 0.28);
+        s.lineTo(0, 1.04);
+        s.lineTo(0.60, 0.28);
+        s.lineTo(0.68, 0);
+        s.closePath();
+        const geo = new THREE.ExtrudeGeometry(s, { depth: 1.48, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 2 });
+        geo.center();
+        const body = new THREE.Mesh(geo, fabricMat);
+        body.position.y = 0.56;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        t.add(body);
+
+        // Glowing tent vestibule opening
+        const dShape = new THREE.Shape();
+        dShape.moveTo(-0.32, 0);
+        dShape.lineTo(0, 0.66);
+        dShape.lineTo(0.32, 0);
+        dShape.closePath();
+        const dGeo = new THREE.ExtrudeGeometry(dShape, { depth: 0.04, bevelEnabled: false });
+        const door = new THREE.Mesh(dGeo, innerGlowMat);
+        door.position.set(0, 0.07, 0.74);
+        t.add(door);
+
+        // Extended front shade canopy + slender black poles
+        const tarp = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.03, 0.68), trimMat);
+        tarp.position.set(0, 0.84, 1.02);
+        tarp.rotation.x = 0.14;
+        tarp.castShadow = true;
+        t.add(tarp);
+        [-0.60, 0.60].forEach(px => {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.80, 6), pbr(0x32302e, 0.5, 0.5));
+          pole.position.set(px, 0.40, 1.32);
+          t.add(pole);
+        });
+      } else {
+        // Sleek rounded tunnel / dome glamping tent
+        const dShape = new THREE.Shape();
+        dShape.absarc(0, 0, 0.65, 0, Math.PI, false);
+        dShape.closePath();
+        const geo = new THREE.ExtrudeGeometry(dShape, { depth: 1.50, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, curveSegments: 20 });
+        geo.center();
+        const dome = new THREE.Mesh(geo, fabricMat);
+        dome.position.y = 0.58;
+        dome.castShadow = true;
+        dome.receiveShadow = true;
+        t.add(dome);
+
+        const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.24, 1.52), trimMat);
+        skirt.position.y = 0.16;
+        skirt.castShadow = true;
+        t.add(skirt);
+
+        const entry = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.06), innerGlowMat);
+        entry.position.set(0, 0.34, 0.76);
+        t.add(entry);
+
+        const awning = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.03, 0.62), trimMat);
+        awning.position.set(0, 0.76, 1.02);
+        awning.rotation.x = 0.16;
+        awning.castShadow = true;
+        t.add(awning);
+        [-0.54, 0.54].forEach(px => {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.72, 6), pbr(0x32302e, 0.5, 0.5));
+          pole.position.set(px, 0.36, 1.28);
+          t.add(pole);
+        });
+      }
+
+      addWarmGlow(t, 0, 0.48, 0.90, 1.25);
+      return t;
+    }
+
+    function createCampChair(colorHex = 0x5c6f56) {
+      const c = new THREE.Group();
+      const legMat = pbr(0x4a3828, 0.8);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.26), pbr(colorHex, 0.9));
+      seat.position.y = 0.18;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.04), pbr(colorHex, 0.9));
+      back.position.set(0, 0.32, -0.11);
+      back.rotation.x = -0.16;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.24), legMat);
+      base.position.y = 0.09;
+      c.add(seat, back, base);
+      return c;
+    }
+
+    // --- 7E. A區 (2帳包區 — 2 Glamping Tents, Stone Campfire, Log Benches, String Lights & Scenic Hedge) ---
+    function buildAreaA() {
+      const ax = 0.35, az = -3.85;
+      const ay = getGroundY(ax, az);
+      const areaA = new THREE.Group();
+      areaA.position.set(ax, ay, az);
+
+      const t1 = createGlampingTent(0xede4d0, 0xc7895c, 'ridge');
+      t1.position.set(-1.35, 0, -0.45);
+      t1.rotation.y = 0.36;
+      areaA.add(t1);
+      addContactShadow(scene, ax - 1.35, ay, az - 0.45, 2.3, 2.5, 0.46);
+
+      const t2 = createGlampingTent(0x739078, 0xede5d4, 'dome');
+      t2.position.set(1.30, 0, -0.20);
+      t2.rotation.y = -0.48;
+      areaA.add(t2);
+      addContactShadow(scene, ax + 1.30, ay, az - 0.20, 2.3, 2.5, 0.46);
+
+      // Stone-Ring Campfire + Curved Log Benches (Camp WOW touch!)
+      const fire = new THREE.Group();
+      fire.position.set(0.05, 0, 0.65);
+      for (let i = 0; i < 11; i++) {
+        const ang = (i / 11) * Math.PI * 2;
+        const st = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.11, 0),
+          pbr(i % 2 ? 0x7b756c : 0x67625b, 0.92)
+        );
+        st.position.set(Math.cos(ang) * 0.34, 0.07, Math.sin(ang) * 0.34);
+        st.scale.set(1.1, 0.75, 1.0);
+        st.castShadow = true;
+        fire.add(st);
+      }
+      // Ash/ember bed + firewood logs
+      const embers = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.26, 0.28, 0.04, 12),
+        new THREE.MeshStandardMaterial({ color: 0x3b261d, emissive: 0xff5a18, emissiveIntensity: 0.7, roughness: 0.9 })
+      );
+      embers.position.y = 0.03;
+      fire.add(embers);
+
+      [0.3, -0.6, 1.25].forEach(rot => {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.44, 7), pbr(0x5c3a22, 0.9));
+        log.rotation.z = Math.PI / 2;
+        log.rotation.y = rot;
+        log.position.y = 0.09;
+        fire.add(log);
+      });
+
+      const fl1 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.38, 7), new THREE.MeshBasicMaterial({ color: 0xff7b24 }));
+      fl1.position.y = 0.24;
+      const fl2 = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.26, 6), new THREE.MeshBasicMaterial({ color: 0xffe266 }));
+      fl2.position.set(0.02, 0.21, 0.02);
+      fire.add(fl1, fl2);
+      animatedFlames.push(fl1, fl2);
+
+      // 3 rustic wooden log seats around campfire
+      [-0.95, 0.05, 1.05].forEach((angOffset, idx) => {
+        const a = Math.PI * 0.5 + (idx - 1) * 0.85;
+        const logSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.62, 10), pbr(0x7c5334, 0.88));
+        logSeat.rotation.z = Math.PI / 2;
+        logSeat.rotation.y = -a + Math.PI / 2;
+        logSeat.position.set(Math.cos(a) * 0.88, 0.10, Math.sin(a) * 0.88);
+        logSeat.castShadow = true;
+        fire.add(logSeat);
+      });
+
+      addWarmGlow(fire, 0, 0.36, 0, 2.2);
+      const fireLight = new THREE.PointLight(0xff8a30, 0.45, 7.8, 1.6);
+      fireLight.position.set(0, 0.62, 0);
+      fireLight.userData.maxIntensity = 5.2;
+      fireLight.userData.dayIntensity = 0.35;
+      fireLight.userData.isFlicker = true;
+      fire.add(fireLight);
+      warmPointLights.push(fireLight);
+      areaA.add(fire);
+
+      // Roll-top wooden camp table + 2 folding chairs
+      const tbl = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.05, 0.48), pbr(0xaa7b4c, 0.82));
+      tbl.position.set(-0.08, 0.34, -0.58);
+      tbl.castShadow = true;
+      areaA.add(tbl);
+      [-0.28, 0.28].forEach(lx => {
+        const lg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.32, 0.38), pbr(0x6b482c, 0.86));
+        lg.position.set(-0.08 + lx, 0.16, -0.58);
+        areaA.add(lg);
+      });
+      const ch1 = createCampChair(0xc7895c); ch1.position.set(-0.55, 0, -0.52); ch1.rotation.y = 1.4; areaA.add(ch1);
+      const ch2 = createCampChair(0x617a5e); ch2.position.set(0.42, 0, -0.58); ch2.rotation.y = -1.6; areaA.add(ch2);
+
+      // Catenary String Lights Arching Across A區!
+      const pL = new THREE.Vector3(-2.1, 1.55, 0.55);
+      const pM = new THREE.Vector3(0.1, 1.62, -1.05);
+      const pR = new THREE.Vector3(2.15, 1.55, 0.45);
+      [pL, pM, pR].forEach(pt => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, pt.y, 6), pbr(0x2d2b29, 0.6, 0.4));
+        pole.position.set(pt.x, pt.y * 0.5, pt.z);
+        pole.castShadow = true;
+        areaA.add(pole);
+      });
+      addStringLights(areaA, pL, pM, 0.34, 8);
+      addStringLights(areaA, pM, pR, 0.34, 8);
+
+      // Lush Northern Shrub Hedge (exact match to uploaded Photo 2 A區!)
+      for (let i = 0; i < 9; i++) {
+        addShrubCluster(areaA, -2.5 + i * 0.62, 0, -1.48 + i * 0.06, 0.34 + (i % 2) * 0.08, i % 2 ? 0x457d36 : 0x569142);
+      }
+
+      registerZone(areaA, 'areaA');
+      addZoneClickPad(ax, az, 2.7, 'areaA');
+      scene.add(areaA);
+    }
+
+    // --- 7F. B區 (草地碎石 · 共2帳 — 2 Cozy Glamping Tents, Camp Lantern & String Light) ---
+    function buildAreaB() {
+      const bx = -4.25, bz = 0.85;
+      const by = getGroundY(bx, bz);
+      const areaB = new THREE.Group();
+      areaB.position.set(bx, by, bz);
+
+      const t1 = createGlampingTent(0xe5d6b8, 0x5c7f72, 'dome');
+      t1.position.set(-0.92, 0, -0.45);
+      t1.rotation.y = 0.68;
+      areaB.add(t1);
+      addContactShadow(scene, bx - 0.92, by, bz - 0.45, 2.3, 2.4, 0.46);
+
+      const t2 = createGlampingTent(0xd5a96b, 0xf2ebdc, 'ridge');
+      t2.position.set(0.75, 0, 0.52);
+      t2.rotation.y = -0.42;
+      areaB.add(t2);
+      addContactShadow(scene, bx + 0.75, by, bz + 0.52, 2.3, 2.4, 0.46);
+
+      // Wooden camp crate + warm brass lantern + chairs
+      const cr = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.30, 0.42), pbr(0x9b6d43, 0.84));
+      cr.position.set(-0.08, 0.15, 0.48);
+      cr.castShadow = true;
+      areaB.add(cr);
+
+      const lMat = new THREE.MeshStandardMaterial({
+        color: 0xffe8a6,
+        emissive: 0xffbe4d,
+        emissiveIntensity: 0.25,
+        roughness: 0.25
+      });
+      stringBulbMats.push(lMat);
+      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.18, 10), lMat);
+      lantern.position.set(-0.08, 0.39, 0.48);
+      areaB.add(lantern);
+      const lTop = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.07, 10), pbr(0x3a3632, 0.45, 0.55));
+      lTop.position.set(-0.08, 0.50, 0.48);
+      areaB.add(lTop);
+      addWarmGlow(areaB, -0.08, 0.40, 0.48, 1.55);
+
+      const ch1 = createCampChair(0x4c6f82); ch1.position.set(-0.62, 0, 0.66); ch1.rotation.y = 0.85; areaB.add(ch1);
+      const ch2 = createCampChair(0xc7895c); ch2.position.set(0.32, 0, -0.25); ch2.rotation.y = -2.3; areaB.add(ch2);
+
+      // String light span across B區
+      const p1 = new THREE.Vector3(-1.5, 1.48, 0.55);
+      const p2 = new THREE.Vector3(1.15, 1.48, -0.45);
+      [p1, p2].forEach(pt => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, pt.y, 6), pbr(0x2d2b29, 0.6, 0.4));
+        pole.position.set(pt.x, pt.y * 0.5, pt.z);
+        areaB.add(pole);
+      });
+      addStringLights(areaB, p1, p2, 0.28, 9);
+
+      const bLight = new THREE.PointLight(0xffc062, 0, 6.4, 1.65);
+      bLight.position.set(-0.08, 0.85, 0.42);
+      bLight.userData.maxIntensity = 3.4;
+      areaB.add(bLight);
+      warmPointLights.push(bLight);
+
+      registerZone(areaB, 'areaB');
+      addZoneClickPad(bx, bz, 2.4, 'areaB');
+      scene.add(areaB);
+    }
+
+    // --- 7G. 洗水槽 (Stainless Utility Sinks) & 插座 (Power Pedestals) ---
+    function buildWaterSink(x, z, rotY = 0) {
+      const y = getGroundY(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = rotY;
+
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.05, 0.56), pbr(0x9a9892, 0.9));
+      pad.position.y = 0.025;
+      g.add(pad);
+
+      [-0.24, 0.24].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.38, 0.30), pbr(0x6c6e70, 0.55, 0.4));
+        leg.position.set(lx, 0.22, 0);
+        leg.castShadow = true;
+        g.add(leg);
+      });
+
+      const basin = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.40), pbr(0xd0d6da, 0.28, 0.78));
+      basin.position.set(0, 0.44, 0);
+      basin.castShadow = true;
+      g.add(basin);
+
+      const water = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.03, 0.26), pbr(0x52b8d8, 0.12, 0.05));
+      water.position.set(0, 0.515, 0.01);
+      g.add(water);
+
+      const faucetV = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 8), pbr(0xdce2e6, 0.18, 0.9));
+      faucetV.position.set(0, 0.62, -0.15);
+      const faucetH = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.14, 8), pbr(0xdce2e6, 0.18, 0.9));
+      faucetH.rotation.x = Math.PI / 2;
+      faucetH.position.set(0, 0.72, -0.09);
+      g.add(faucetV, faucetH);
+
+      addContactShadow(scene, x, y, z, 0.95, 0.75, 0.42);
+      scene.add(g);
+    }
+
+    function buildPowerSocket(x, z, rotY = 0) {
+      const y = getGroundY(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = rotY;
+
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.54, 0.11), pbr(0x6e4b30, 0.86));
+      post.position.y = 0.27;
+      post.castShadow = true;
+      g.add(post);
+
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.16), pbr(0xe8e4d8, 0.62));
+      box.position.set(0, 0.44, 0.06);
+      box.castShadow = true;
+      g.add(box);
+
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.20), pbr(0x4b5359, 0.5, 0.35));
+      hood.position.set(0, 0.58, 0.07);
+      g.add(hood);
+
+      const led = new THREE.Mesh(
+        new THREE.SphereGeometry(0.022, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0x6dff88 })
+      );
+      led.position.set(0, 0.52, 0.145);
+      g.add(led);
+
+      scene.add(g);
+    }
+
+    // Exact map utility positions!
+    buildWaterSink(-4.45, -5.25, 0.22);
+    buildWaterSink(1.95, -4.65, -0.24);
+    buildPowerSocket(2.75, -4.40, -0.35);
+    buildPowerSocket(-3.95, -1.15, 0.42);
+
+    // --- 7H. Wooden Signboard 「一沐」 on the Right ---
+    function buildSignboard() {
+      const sx = 8.65, sz = -1.55;
+      const sy = getGroundY(sx, sz);
+      const sign = new THREE.Group();
+      sign.position.set(sx, sy, sz);
+      sign.rotation.y = -0.34;
+
+      const postTex = makeWoodPlankTex('#92653b', 'rgba(50,28,12,0.22)', 'rgba(35,18,8,0.45)', 5, false);
+      [-1.02, 1.02].forEach(px => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.65, 0.28), pbr(0xffffff, 0.84, 0, { map: postTex }));
+        post.position.set(px, 1.32, 0);
+        post.castShadow = true;
+        post.receiveShadow = true;
+        sign.add(post);
+      });
+
+      const signTex = makeSignboardTex();
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(3.15, 1.54, 0.20),
+        [
+          pbr(0x7c532f, 0.86), pbr(0x7c532f, 0.86),
+          pbr(0x966940, 0.86), pbr(0x6e4726, 0.86),
+          pbr(0xffffff, 0.78, 0, { map: signTex }),
+          pbr(0xffffff, 0.78, 0, { map: signTex })
+        ]
+      );
+      board.position.set(0, 1.66, 0.05);
+      board.castShadow = true;
+      board.receiveShadow = true;
+      sign.add(board);
+
+      // Lush twin ornamental bushes hugging post bases (exact match to uploaded map!)
+      [-1.02, 1.02].forEach(bx => {
+        addShrubCluster(sign, bx, 0, 0.14, 0.44, 0x5c9a42);
+        addShrubCluster(sign, bx + (bx < 0 ? -0.32 : 0.32), 0, 0.24, 0.30, 0x74b24e);
+      });
+
+      // Architectural ground uplights
+      [-0.75, 0.75].forEach(ux => {
+        const spot = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.12, 8), pbr(0x2c2b29, 0.5, 0.5));
+        spot.position.set(ux, 0.06, 0.72);
+        sign.add(spot);
+      });
+      addWarmGlow(sign, 0, 1.65, 0.52, 2.8);
+      const sLight = new THREE.PointLight(0xffcb78, 0, 6.2, 1.65);
+      sLight.position.set(0, 0.85, 1.15);
+      sLight.userData.maxIntensity = 3.6;
+      sign.add(sLight);
+      warmPointLights.push(sLight);
+
+      addContactShadow(scene, sx, sy, sz, 3.6, 1.5, 0.52);
+      registerZone(sign, 'signboard');
+      scene.add(sign);
+    }
+
+    // --- 7I. Entrance Gate, Bronze Path Bollard Lights & Sleek Parked Camper Car ---
+    function buildEntranceAndRoadDetails() {
+      // Entrance welcome timber sign + stone planters at bottom-right (入口)
+      const ex = 4.45, ez = 7.85;
+      const ey = getGroundY(ex, ez);
+      const ent = new THREE.Group();
+      ent.position.set(ex, ey, ez);
+
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.18), pbr(0x6e4b30, 0.85));
+      post.position.set(-1.35, 0.52, 0.15);
+      post.castShadow = true;
+      ent.add(post);
+
+      const signBar = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.34, 0.08), pbr(0xa83b3b, 0.76));
+      signBar.position.set(-1.02, 0.82, 0.22);
+      signBar.rotation.y = 0.55;
+      signBar.castShadow = true;
+      ent.add(signBar);
+
+      addShrubCluster(ent, -1.45, 0, 0.22, 0.34, 0x4d873b);
+      addShrubCluster(ent, 1.35, 0, -0.35, 0.38, 0x5c9844);
+
+      registerZone(ent, 'entrance');
+      addZoneClickPad(ex, ez, 2.0, 'entrance');
+      scene.add(ent);
+
+      // 8 Sleek Dark-Bronze Architectural Bollard Path Lights lining the curving road
+      const lampTs = [0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.86, 0.95];
+      lampTs.forEach((t, idx) => {
+        const pt = roadCurve2D.getPointAt(t);
+        const tan = roadCurve2D.getTangentAt(t).normalize();
+        const side = idx % 2 === 0 ? 1 : -1;
+        const nx = -tan.y * side * 1.15;
+        const nz = tan.x * side * 1.15;
+        const lx = pt.x + nx, lz = pt.y + nz;
+        const ly = getGroundY(lx, lz);
+
+        const lamp = new THREE.Group();
+        lamp.position.set(lx, ly, lz);
+
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.044, 0.72, 8), pbr(0x2e2c2a, 0.45, 0.65));
+        pole.position.y = 0.36;
+        pole.castShadow = true;
+        lamp.add(pole);
+
+        const bMat = new THREE.MeshStandardMaterial({
+          color: 0xfff0c8,
+          emissive: 0xffbe54,
+          emissiveIntensity: 0.15,
+          roughness: 0.2
+        });
+        stringBulbMats.push(bMat);
+        const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.11, 10), bMat);
+        bulb.position.y = 0.74;
+        lamp.add(bulb);
+
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.08, 10), pbr(0x2e2c2a, 0.45, 0.65));
+        cap.position.y = 0.84;
+        lamp.add(cap);
+
+        addWarmGlow(lamp, 0, 0.74, 0, 1.55);
+
+        if (idx % 2 === 0) {
+          const pl = new THREE.PointLight(0xffbd5c, 0, 6.2, 1.7);
+          pl.position.set(0, 0.85, 0);
+          pl.userData.maxIntensity = 2.9;
+          lamp.add(pl);
+          warmPointLights.push(pl);
+        }
+
+        scene.add(lamp);
+      });
+
+      // Sleek Miniature Pastel-Sage Camper SUV parked cleanly near upper road turn-around
+      const car = new THREE.Group();
+      const cPt = roadCurve2D.getPointAt(0.90);
+      const cTan = roadCurve2D.getTangentAt(0.90);
+      const cy = getGroundY(cPt.x, cPt.y);
+      car.position.set(cPt.x, cy + 0.02, cPt.y);
+      car.rotation.y = Math.atan2(cTan.x, cTan.y);
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.28, 1.38), pbr(0x7ca292, 0.35, 0.18));
+      body.position.y = 0.26;
+      body.castShadow = true;
+      car.add(body);
+
+      const roofTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.26, 0.78), pbr(0xf2ece0, 0.38, 0.1));
+      roofTop.position.set(0, 0.51, -0.08);
+      roofTop.castShadow = true;
+      car.add(roofTop);
+
+      // Tinted cabin windows
+      const glassBand = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.72), pbr(0x24333d, 0.15, 0.4));
+      glassBand.position.set(0, 0.50, -0.08);
+      car.add(glassBand);
+
+      // Roof rack + outdoor camp bag
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.50), pbr(0xc5854b, 0.85));
+      bag.position.set(0, 0.69, -0.10);
+      car.add(bag);
+
+      // Wheels
+      const wGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.10, 14);
+      wGeo.rotateZ(Math.PI / 2);
+      const wMat = pbr(0x252424, 0.82);
+      [[-0.38, 0.14, 0.42], [0.38, 0.14, 0.42], [-0.38, 0.14, -0.42], [0.38, 0.14, -0.42]].forEach(([wx, wy, wz]) => {
+        const w = new THREE.Mesh(wGeo, wMat);
+        w.position.set(wx, wy, wz);
+        car.add(w);
+      });
+
+      addContactShadow(scene, cPt.x, cy, cPt.y, 1.3, 1.8, 0.55);
+      scene.add(car);
+    }
+
+    // --- 7J. Night Stars & Orchard Fireflies ---
+    const starCount = 260;
+    const starPos = new Float32Array(starCount * 3);
+    const sRand = mulberry32(1420);
+    for (let i = 0; i < starCount; i++) {
+      const th = sRand() * Math.PI * 2;
+      const ph = sRand() * Math.PI * 0.36;
+      const r = 56 + sRand() * 24;
+      starPos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+      starPos[i * 3 + 1] = r * Math.cos(ph) + 8;
+      starPos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xfff5d6, size: 0.42, transparent: true, opacity: 0 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    const fireflies = [];
+    const fRand = mulberry32(911);
+    for (let i = 0; i < 42; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: fireflyTex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const sp = new THREE.Sprite(mat);
+      const inOrchard = i < 24;
+      const fx = inOrchard ? (2.0 + fRand() * 5.2) : (-7.5 + fRand() * 14.0);
+      const fz = inOrchard ? (2.0 + fRand() * 4.5) : (-4.5 + fRand() * 8.0);
+      const fy = getGroundY(fx, fz) + 0.55 + fRand() * 1.65;
+      sp.position.set(fx, fy, fz);
+      sp.scale.set(0.36, 0.36, 1);
+      sp.userData = { bx: fx, by: fy, bz: fz, phase: fRand() * Math.PI * 2, spd: 0.65 + fRand() * 0.95 };
+      scene.add(sp);
+      fireflies.push(sp);
+    }
+
+    // Build entire world!
+    buildDenseForestRing();
+    buildMapScatteredTrees();
+    buildOrangeOrchard();
+    buildCampHQ();
+    buildSpecialArea();
+    buildToiletArea();
+    buildAreaA();
+    buildAreaB();
+    buildSignboard();
+    buildEntranceAndRoadDetails();
+
+    // =========================================================================
+    // 8. INTERACTIVE ZONES, MINIMALIST ICON PINS, GUIDED TOUR & CAMERA FLY-TO
+    // =========================================================================
+    const ICONS = {
+      entrance: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M5 20V6l7-3 7 3v14"/><path d="M9 20v-7h6v7"/></svg>',
+      hq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 10.5 12 4l9 6.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9.5 20v-6h5v6"/></svg>',
+      orchard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="14" r="6"/><path d="M12 8c0-2.5 2-4 4-4-0.5 2-2 3.5-4 4z"/></svg>',
+      special: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 20 12 4l9 16H3z"/><path d="M9 20v-6h6v6"/></svg>',
+      toilet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="9" cy="6" r="2"/><path d="M9 10v9M6.5 13h5"/><circle cx="16" cy="6" r="2"/><path d="M16 10l2.5 5h-5L16 10zm0 5v4"/></svg>',
+      signboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="5" width="18" height="10" rx="2"/><path d="M8 15v5M16 15v5"/></svg>'
+    };
+
+    const ZONES = {
+      overview: {
+        kicker: '新竹 橫山 · 海拔 620 公尺',
+        title: '愛露營・一沐 露營區',
+        desc: '隱身於新竹橫山茂密山林間的療癒小營地，擁有草地碎石營位、人氣雙人造型木屋與季節橘子果園。',
+        tags: ['海拔 620m', '草地碎石', '2人特色木屋', '季節橘子園'],
+        price: '平日 NT$1,000 起',
+        camPos: DEFAULT_CAM.clone(),
+        target: DEFAULT_TARGET.clone()
+      },
+      entrance: {
+        label: '入口',
+        icon: ICONS.entrance,
+        pinPos: new THREE.Vector3(4.5, 2.2, 7.8),
+        kicker: '營區起點',
+        title: '營區入口與主車道',
+        desc: '沿著柔和蜿蜒的碎石車道緩步上行即可抵達各營位與營本部；入夜後沿途低矮青銅地燈會溫柔點亮山林小徑。',
+        tags: ['主車道入口', '夜間景觀地燈', '順指標上行'],
+        price: '新竹縣橫山鄉',
+        camPos: new THREE.Vector3(9.4, 5.8, 13.8),
+        target: new THREE.Vector3(3.2, 0.8, 6.2)
+      },
+      orchard: {
+        label: '橘子園',
+        icon: ICONS.orchard,
+        pinPos: new THREE.Vector3(4.5, 2.5, 4.1),
+        kicker: '自然體驗',
+        title: '橘子園',
+        desc: '位在營區東南側斜坡草地的可愛果園，滿樹鮮亮小柑橘與原木採果箱；夏季夜晚還有點點螢火蟲在林間飛舞。',
+        tags: ['斜坡果園', '採果拍照', '夜間賞螢'],
+        price: '季節限定景致',
+        camPos: new THREE.Vector3(0.4, 5.6, 10.6),
+        target: new THREE.Vector3(4.4, 0.9, 4.1)
+      },
+      hq: {
+        label: '營本部',
+        icon: ICONS.hq,
+        pinPos: new THREE.Vector3(4.85, 4.2, -0.75),
+        kicker: '服務中心',
+        title: '營本部（藍屋頂木屋）',
+        desc: '醒目的藍灰直立鎖邊屋頂搭配溫潤原木廊道，提供露友報到接待與營區協助；夜晚窗內透出暖黃燈光如山中木屋。',
+        tags: ['藍屋頂建築', '報到接待', '原木廊道'],
+        price: '營主服務據點',
+        camPos: new THREE.Vector3(-0.6, 6.0, 6.2),
+        target: new THREE.Vector3(4.6, 1.8, -0.75)
+      },
+      areaA: {
+        label: 'A區',
+        textBadge: 'A',
+        pinPos: new THREE.Vector3(0.35, 3.0, -3.85),
+        kicker: '小包區推薦',
+        title: 'A區 — 2帳包區',
+        desc: '草地碎石營位（2帳包區，共有 1 區），背倚綠籬與橫山翠嶺、緊鄰洗水槽與電源插座，晚上點起燈串與營火最愜意。',
+        tags: ['2帳包區（共1區）', '草地碎石', '附洗水槽＆插座', '營火＋燈串'],
+        price: '(平日) 每區 NT$2,000 起',
+        camPos: new THREE.Vector3(0.4, 6.2, 3.4),
+        target: new THREE.Vector3(0.35, 1.3, -3.85)
+      },
+      areaB: {
+        label: 'B區',
+        textBadge: 'B',
+        pinPos: new THREE.Vector3(-4.25, 2.8, 0.85),
+        kicker: '散帳營位',
+        title: 'B區 — 草地碎石',
+        desc: '位在主車道西側的舒適草地碎石營位（共 2 帳），綠樹成蔭、鄰近電源插座與特別區，適合享受安靜慢活露營。',
+        tags: ['共 2 帳', '草地碎石', '近電源插座', '綠樹遮蔭'],
+        price: '(平日) 每帳 NT$1,000 起',
+        camPos: new THREE.Vector3(-1.4, 5.8, 7.6),
+        target: new THREE.Vector3(-4.25, 1.2, 0.85)
+      },
+      special: {
+        label: '特別區',
+        icon: ICONS.special,
+        pinPos: new THREE.Vector3(-7.35, 3.3, -0.45),
+        kicker: '免搭帳首選',
+        title: '特別區 — 2人室內屋（共2間）',
+        desc: '營區招牌雙造型木屋（紅雪松圓弧拱形屋與天藍收邊白色三角屋），附獨立衛浴與專屬炊事區，輕裝即可輕鬆入住！（寢具與盥洗用品請自備）',
+        tags: ['2人室內（共2間）', '附獨立衛浴', '專屬炊事區', '寢具自備'],
+        price: '(平日) 每間 NT$1,500 起',
+        camPos: new THREE.Vector3(-1.2, 5.1, 4.6),
+        target: new THREE.Vector3(-7.2, 1.5, -0.45)
+      },
+      toilet: {
+        label: '衛浴',
+        icon: ICONS.toilet,
+        pinPos: new THREE.Vector3(-7.65, 3.3, -3.45),
+        kicker: '公共設施',
+        title: '衛浴設施區',
+        desc: '位在特別區北側、營區西北角的清爽木白風格衛浴小屋，附顯眼標誌與柔和夜間照明，各營區步行皆可輕鬆抵達。',
+        tags: ['整潔衛浴', '夜間門燈', '近特別區＆A/B區'],
+        price: '全區共用設施',
+        camPos: new THREE.Vector3(-3.0, 5.2, 1.4),
+        target: new THREE.Vector3(-7.65, 1.6, -3.45)
+      },
+      signboard: {
+        label: '一沐',
+        icon: ICONS.signboard,
+        pinPos: new THREE.Vector3(8.65, 3.6, -1.55),
+        kicker: '必拍地標',
+        title: '「一沐」原木招牌',
+        desc: '以溫潤厚實原木打造的「一沐」營區地標看板，基座簇擁翠綠灌木，夜晚投射暖燈點亮更是旅人留影的熱門打卡點。',
+        tags: ['人氣打卡點', '原木刻字', '夜間投射燈'],
+        price: '新竹橫山・一沐',
+        camPos: new THREE.Vector3(5.6, 3.8, 4.9),
+        target: new THREE.Vector3(8.65, 1.65, -1.55)
+      }
+    };
+
+    const TOUR_ORDER = ['entrance', 'orchard', 'hq', 'areaA', 'areaB', 'special', 'toilet', 'signboard', 'overview'];
+    let activeZoneId = 'overview';
+
+    // Build Minimalist Circular 3D Pins
+    const pinsLayer = document.getElementById('pins-layer');
+    const pinItems = [];
+    Object.entries(ZONES).forEach(([id, z]) => {
+      if (!z.pinPos) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'pin-wrap';
+      wrap.dataset.zone = id;
+      const inner = z.textBadge ? `<span>${z.textBadge}</span>` : z.icon;
+      wrap.innerHTML = `<span class="pin-tip">${z.label}</span><div class="pin-circle">${inner}</div><div class="pin-stem"></div>`;
+      wrap.addEventListener('click', (e) => {
+        e.stopPropagation();
+        stopTour();
+        focusZone(id);
+      });
+      pinsLayer.appendChild(wrap);
+      pinItems.push({ id, el: wrap, worldPos: z.pinPos });
+    });
+
+    const infoCard = document.getElementById('info-card');
+    const infoKicker = document.getElementById('info-kicker');
+    const infoTitle = document.getElementById('info-title');
+    const infoDesc = document.getElementById('info-desc');
+    const infoTags = document.getElementById('info-tags');
+    const infoPrice = document.getElementById('info-price');
+    const dockItems = Array.from(document.querySelectorAll('.dock-item'));
+
+    let camAnim = null;
+    let autoOrbitPref = true;
+    let lastInteract = performance.now();
+
+    function focusZone(zoneId) {
+      const z = ZONES[zoneId];
+      if (!z) return;
+      activeZoneId = zoneId;
+
+      dockItems.forEach(d => d.classList.toggle('active', d.dataset.zone === zoneId));
+      pinItems.forEach(p => p.el.classList.toggle('active', p.id === zoneId));
+
+      if (zoneId === 'overview') {
+        infoCard.classList.remove('visible');
+      } else {
+        infoKicker.textContent = z.kicker;
+        infoTitle.textContent = z.title;
+        infoDesc.textContent = z.desc;
+        infoTags.innerHTML = z.tags.map(t => `<span class="info-tag">${t}</span>`).join('');
+        infoPrice.textContent = z.price;
+        infoCard.classList.add('visible');
+      }
+
+      const mobMult = (window.innerWidth < 720 && zoneId !== 'overview') ? 1.25 : 1.0;
+      const baseCam = zoneId === 'overview' ? getOverviewCamPos() : z.camPos;
+      const offset = baseCam.clone().sub(z.target).multiplyScalar(mobMult);
+      const destPos = z.target.clone().add(offset);
+
+      camAnim = {
+        start: performance.now(),
+        duration: 1050,
+        fromPos: camera.position.clone(),
+        toPos: destPos,
+        fromTarget: controls.target.clone(),
+        toTarget: z.target.clone()
+      };
+
+      controls.autoRotate = (zoneId === 'overview') && autoOrbitPref && !tourActive;
+      lastInteract = performance.now();
+    }
+
+    // Guided Cinematic Tour (導覽參觀)
+    let tourActive = false;
+    let tourTimer = null;
+    let tourIdx = 0;
+    const btnTour = document.getElementById('btn-tour');
+    const tourLabel = document.getElementById('tour-label');
+
+    function startTour() {
+      tourActive = true;
+      btnTour.classList.add('active');
+      tourLabel.textContent = '停止導覽';
+      tourIdx = 0;
+      const step = () => {
+        if (!tourActive) return;
+        focusZone(TOUR_ORDER[tourIdx]);
+        tourIdx = (tourIdx + 1) % TOUR_ORDER.length;
+        tourTimer = setTimeout(step, 4600);
+      };
+      step();
+    }
+
+    function stopTour() {
+      if (!tourActive) return;
+      tourActive = false;
+      clearTimeout(tourTimer);
+      btnTour.classList.remove('active');
+      tourLabel.textContent = '導覽參觀';
+    }
+
+    btnTour.addEventListener('click', () => (tourActive ? stopTour() : startTour()));
+
+    document.getElementById('info-next').addEventListener('click', () => {
+      stopTour();
+      const idx = TOUR_ORDER.indexOf(activeZoneId);
+      const next = TOUR_ORDER[(idx + 1) % TOUR_ORDER.length];
+      focusZone(next);
+    });
+    document.getElementById('info-close').addEventListener('click', () => {
+      stopTour();
+      infoCard.classList.remove('visible');
+    });
+
+    dockItems.forEach(btn => {
+      btn.addEventListener('click', () => {
+        stopTour();
+        focusZone(btn.dataset.zone);
+      });
+    });
+
+    // Raycasting on 3D buildings/zones
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPt = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      downPt = { x: e.clientX, y: e.clientY };
+      camAnim = null;
+      stopTour();
+      controls.autoRotate = false;
+      lastInteract = performance.now();
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      lastInteract = performance.now();
+      if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 7) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      if (hits.length > 0 && hits[0].object.userData.zoneId) {
+        focusZone(hits[0].object.userData.zoneId);
+      }
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+    });
+
+    // =========================================================================
+    // 9. DAY / GOLDEN SUNSET / COZY NIGHT LIGHTING PRESETS
+    // =========================================================================
+    const PRESETS = {
+      day: {
+        bg: new THREE.Color(0x214726),
+        fog: new THREE.Color(0x2d5932),
+        fogDensity: 0.0075,
+        hemiSky: new THREE.Color(0xd9efff),
+        hemiGnd: new THREE.Color(0x3a612e),
+        hemiInt: 0.88,
+        sunCol: new THREE.Color(0xfff5e0),
+        sunInt: 2.35,
+        sunPos: new THREE.Vector3(16, 22, 14),
+        bounceInt: 0.42,
+        envInt: 0.72,
+        exposure: 1.08,
+        lights: 0.0,
+        stars: 0.0,
+        fireflies: 0.0
+      },
+      sunset: {
+        bg: new THREE.Color(0x2d2428),
+        fog: new THREE.Color(0x4b352d),
+        fogDensity: 0.0095,
+        hemiSky: new THREE.Color(0xffb884),
+        hemiGnd: new THREE.Color(0x362a20),
+        hemiInt: 0.72,
+        sunCol: new THREE.Color(0xff9b4a),
+        sunInt: 2.15,
+        sunPos: new THREE.Vector3(-22, 10, 12),
+        bounceInt: 0.28,
+        envInt: 0.48,
+        exposure: 1.02,
+        lights: 0.58,
+        stars: 0.18,
+        fireflies: 0.35
+      },
+      night: {
+        bg: new THREE.Color(0x0b1424),
+        fog: new THREE.Color(0x0f1b2e),
+        fogDensity: 0.0105,
+        hemiSky: new THREE.Color(0x2d487a),
+        hemiGnd: new THREE.Color(0x0d181a),
+        hemiInt: 0.42,
+        sunCol: new THREE.Color(0x88b4ff),
+        sunInt: 0.52,
+        sunPos: new THREE.Vector3(-12, 20, -14),
+        bounceInt: 0.16,
+        envInt: 0.18,
+        exposure: 0.96,
+        lights: 1.0,
+        stars: 1.0,
+        fireflies: 1.0
+      }
+    };
+
+    let targetMode = 'day';
+    const curState = {
+      bg: PRESETS.day.bg.clone(),
+      fog: PRESETS.day.fog.clone(),
+      fogDensity: PRESETS.day.fogDensity,
+      hemiSky: PRESETS.day.hemiSky.clone(),
+      hemiGnd: PRESETS.day.hemiGnd.clone(),
+      hemiInt: PRESETS.day.hemiInt,
+      sunCol: PRESETS.day.sunCol.clone(),
+      sunInt: PRESETS.day.sunInt,
+      sunPos: PRESETS.day.sunPos.clone(),
+      bounceInt: PRESETS.day.bounceInt,
+      envInt: PRESETS.day.envInt,
+      exposure: PRESETS.day.exposure,
+      lights: 0.0,
+      stars: 0.0,
+      fireflies: 0.0
+    };
+
+    const timeBtns = Array.from(document.querySelectorAll('.time-btn'));
+    timeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        targetMode = btn.dataset.mode;
+        timeBtns.forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    let pinsVisible = true;
+    const btnPins = document.getElementById('btn-pins');
+    btnPins.addEventListener('click', () => {
+      pinsVisible = !pinsVisible;
+      pinsLayer.classList.toggle('hidden', !pinsVisible);
+      btnPins.classList.toggle('active', pinsVisible);
+    });
+
+    const btnOrbit = document.getElementById('btn-orbit');
+    btnOrbit.addEventListener('click', () => {
+      autoOrbitPref = !autoOrbitPref;
+      btnOrbit.classList.toggle('active', autoOrbitPref);
+      controls.autoRotate = autoOrbitPref && !tourActive;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        stopTour();
+        focusZone('overview');
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      const mob = window.innerWidth < 720;
+      camera.fov = mob ? 44 : 36;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 10. ANIMATION LOOP
+    // =========================================================================
+    const compassNeedle = document.getElementById('compass-needle');
+    const projVec = new THREE.Vector3();
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+      const now = performance.now();
+
+      // Smooth Camera Fly-To
+      if (camAnim) {
+        const rawT = Math.min((now - camAnim.start) / camAnim.duration, 1);
+        const ease = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+        camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease);
+        controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease);
+        if (rawT >= 1) camAnim = null;
+      }
+
+      if (autoOrbitPref && !tourActive && !camAnim && !controls.autoRotate && (now - lastInteract > 6500)) {
+        controls.autoRotate = true;
+      }
+
+      controls.update();
+      controls.target.clamp(minPan, maxPan);
+
+      // Smooth Lighting Transition (Day <-> Sunset <-> Night)
+      const p = PRESETS[targetMode];
+      const k = Math.min(dt * 4.8, 1);
+      curState.bg.lerp(p.bg, k);
+      curState.fog.lerp(p.fog, k);
+      curState.fogDensity += (p.fogDensity - curState.fogDensity) * k;
+      curState.hemiSky.lerp(p.hemiSky, k);
+      curState.hemiGnd.lerp(p.hemiGnd, k);
+      curState.hemiInt += (p.hemiInt - curState.hemiInt) * k;
+      curState.sunCol.lerp(p.sunCol, k);
+      curState.sunInt += (p.sunInt - curState.sunInt) * k;
+      curState.sunPos.lerp(p.sunPos, k);
+      curState.bounceInt += (p.bounceInt - curState.bounceInt) * k;
+      curState.envInt += (p.envInt - curState.envInt) * k;
+      curState.exposure += (p.exposure - curState.exposure) * k;
+      curState.lights += (p.lights - curState.lights) * k;
+      curState.stars += (p.stars - curState.stars) * k;
+      curState.fireflies += (p.fireflies - curState.fireflies) * k;
+
+      scene.background.copy(curState.bg);
+      scene.fog.color.copy(curState.fog);
+      scene.fog.density = curState.fogDensity;
+      hemiLight.color.copy(curState.hemiSky);
+      hemiLight.groundColor.copy(curState.hemiGnd);
+      hemiLight.intensity = curState.hemiInt;
+      sunLight.color.copy(curState.sunCol);
+      sunLight.intensity = curState.sunInt;
+      sunLight.position.copy(curState.sunPos);
+      bounceLight.intensity = curState.bounceInt;
+      scene.environmentIntensity = curState.envInt;
+      renderer.toneMappingExposure = curState.exposure;
+
+      // Architectural windows, string lights, bollard lamps & campfire flicker
+      const lt = curState.lights;
+      for (let i = 0; i < emissiveMats.length; i++) {
+        emissiveMats[i].emissiveIntensity = lt * 1.45;
+      }
+      for (let i = 0; i < stringBulbMats.length; i++) {
+        stringBulbMats[i].emissiveIntensity = 0.12 + lt * 2.2;
+      }
+      for (let i = 0; i < glowSprites.length; i++) {
+        const sp = glowSprites[i];
+        const pulse = 1 + Math.sin(elapsed * 2.4 + i * 1.7) * 0.05;
+        sp.material.opacity = lt * 0.85;
+        const sc = sp.userData.baseScale * pulse;
+        sp.scale.set(sc, sc, 1);
+      }
+      for (let i = 0; i < warmPointLights.length; i++) {
+        const pl = warmPointLights[i];
+        const base = pl.userData.dayIntensity || 0;
+        const fl = pl.userData.isFlicker
+          ? (0.88 + Math.sin(elapsed * 12) * 0.08 + Math.cos(elapsed * 18.5) * 0.04)
+          : 1.0;
+        pl.intensity = THREE.MathUtils.lerp(base, pl.userData.maxIntensity, lt) * fl;
+      }
+
+      // Campfire flames dance
+      animatedFlames.forEach((f, idx) => {
+        const sy = 0.86 + Math.sin(elapsed * (9.5 + idx * 3.8)) * 0.2;
+        const sxz = 0.92 + Math.cos(elapsed * (7.2 + idx * 2.6)) * 0.1;
+        f.scale.set(sxz, sy, sxz);
+        f.rotation.y = elapsed * (idx === 0 ? 1.6 : -2.2);
+      });
+
+      // Gentle breeze in trees
+      for (let i = 0; i < swayingFoliage.length; i++) {
+        const tr = swayingFoliage[i];
+        tr.rotation.z = Math.sin(elapsed * 1.2 + tr.userData.phase) * tr.userData.amp;
+      }
+
+      // Stars & Orchard Fireflies
+      starMat.opacity = curState.stars * (0.78 + Math.sin(elapsed * 1.4) * 0.14);
+      if (curState.fireflies > 0.02) {
+        for (let i = 0; i < fireflies.length; i++) {
+          const ff = fireflies[i];
+          const d = ff.userData;
+          ff.position.x = d.bx + Math.sin(elapsed * d.spd + d.phase) * 0.55;
+          ff.position.y = d.by + Math.sin(elapsed * d.spd * 1.25 + d.phase * 2) * 0.28;
+          ff.position.z = d.bz + Math.cos(elapsed * d.spd * 0.85 + d.phase) * 0.55;
+          const blink = 0.28 + 0.72 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 2.2 + d.phase * 3), 2);
+          ff.material.opacity = curState.fireflies * blink * 0.95;
+        }
+      } else {
+        for (let i = 0; i < fireflies.length; i++) fireflies[i].material.opacity = 0;
+      }
+
+      // Live Compass (Map East = upper-left = -45deg at default view)
+      const az = controls.getAzimuthalAngle();
+      compassNeedle.style.transform = `rotate(${(-45 + THREE.MathUtils.radToDeg(az)).toFixed(1)}deg)`;
+
+      // Project Minimalist 3D Icon Pins
+      if (pinsVisible) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        for (let i = 0; i < pinItems.length; i++) {
+          const item = pinItems[i];
+          projVec.copy(item.worldPos).project(camera);
+          if (projVec.z >= 1 || projVec.z <= -1) {
+            item.el.style.opacity = '0';
+            item.el.style.pointerEvents = 'none';
+            continue;
+          }
+          item.el.style.left = `${((projVec.x * 0.5 + 0.5) * w).toFixed(1)}px`;
+          item.el.style.top = `${((-projVec.y * 0.5 + 0.5) * h).toFixed(1)}px`;
+          item.el.style.opacity = '1';
+          item.el.style.pointerEvents = 'auto';
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
